@@ -41,6 +41,7 @@ button:disabled{opacity:.35}
 #overlay{position:fixed;inset:0;width:100%;height:100%;z-index:1;pointer-events:none}
 body.showcam #video{opacity:1}
 body.calibrating #overlay{pointer-events:auto;touch-action:none}
+body.calibrating #video,body.calibrating #overlay{height:calc(100% - var(--calh,0px))}
 
 .screen{position:fixed;inset:0;z-index:2;display:flex;flex-direction:column;padding:calc(var(--safe-t) + 8px) calc(var(--safe-r) + 12px) calc(var(--safe-b) + 10px) calc(var(--safe-l) + 12px);overflow:auto}
 body.showcam #board .grid,body.showcam #board .hostcode{visibility:hidden}
@@ -122,7 +123,12 @@ body.showcam #board .grid,body.showcam #board .hostcode{visibility:hidden}
 
 /* Kalibrieren */
 #calib{position:fixed;left:0;right:0;bottom:0;z-index:5;padding:10px calc(var(--safe-r) + 12px) calc(var(--safe-b) + 10px) calc(var(--safe-l) + 12px);background:rgba(11,16,14,.92);border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-#calib p{margin:0;flex:1 1 260px;font-size:14px}
+#calib p{margin:0;flex:1 1 100%;font-size:14px}
+#calib .rot{display:flex;gap:4px}
+#calib .rot button{padding:6px 10px;font-size:14px}
+#calAuto{font-weight:700;border-color:var(--green)}
+#calib:not(.manual) .man{display:none}
+#calManual.on{background:var(--blue)}
 #calib .nudge{display:grid;grid-template-columns:repeat(4,44px);gap:4px}
 #calib .nudge button{padding:0;min-height:40px}
 #calib .pts{display:flex;gap:4px}
@@ -221,10 +227,13 @@ body.showcam #board .grid,body.showcam #board .hostcode{visibility:hidden}
 
 <!-- Kalibrieren -->
 <div id="calib" class="hidden">
-  <p>Ziehe die 4 Punkte auf die <b>äußere Kante des Doppelrings</b>, genau auf den Draht zwischen den Zahlen. Das grüne Netz muss danach auf der Scheibe liegen.</p>
-  <div class="pts" id="calPts"></div>
-  <div class="nudge"><button data-n="-1,0">◀</button><button data-n="0,-1">▲</button><button data-n="0,1">▼</button><button data-n="1,0">▶</button></div>
-  <button id="calReset">Zurücksetzen</button>
+  <p id="calMsg">Das grüne Netz muss genau auf den Drähten der Scheibe liegen.</p>
+  <button id="calAuto">Automatisch erkennen</button>
+  <div class="rot"><button id="calRotL" title="Netz ein Feld gegen den Uhrzeigersinn drehen">⟲ Drehen</button><button id="calRotR" title="Netz ein Feld im Uhrzeigersinn drehen">Drehen ⟳</button></div>
+  <button id="calManual">Von Hand</button>
+  <div class="pts man" id="calPts"></div>
+  <div class="nudge man"><button data-n="-1,0">◀</button><button data-n="0,-1">▲</button><button data-n="0,1">▼</button><button data-n="1,0">▶</button></div>
+  <button id="calReset" class="man">Zurücksetzen</button>
   <button id="calCancel">Abbrechen</button>
   <button id="calSave" class="primary">Speichern</button>
 </div>
@@ -381,6 +390,268 @@ function lineIntersection(p1, p2, q1, q2) {
 }
 
 // Mehrere Kamera-Meldungen zu einem Treffer zusammenführen
+// ------------------------------------------------ Automatische Kalibrierung
+// Sucht die Scheibe über den roten und grünen Doppelring: Außenkante als Ellipse,
+// danach die 20 Farbwechsel im Doppelring = die Drähte zwischen den Feldern.
+function homographyLS(src, dst) {
+  // Ausgleichs-Homographie für beliebig viele Punktpaare (mit Normierung)
+  const nrm = (pts) => {
+    const n = pts.length, mx = pts.reduce((s, p) => s + p[0], 0) / n, my = pts.reduce((s, p) => s + p[1], 0) / n;
+    const d = pts.reduce((s, p) => s + Math.hypot(p[0] - mx, p[1] - my), 0) / n || 1, sc = Math.SQRT2 / d;
+    return { T: [sc, 0, -sc * mx, 0, sc, -sc * my, 0, 0, 1], Ti: [1 / sc, 0, mx, 0, 1 / sc, my, 0, 0, 1], p: pts.map(q => [(q[0] - mx) * sc, (q[1] - my) * sc]) };
+  };
+  const S = nrm(src), D = nrm(dst);
+  const M = Array.from({ length: 8 }, () => new Array(8).fill(0)), v = new Array(8).fill(0);
+  const add = (row, t) => { for (let i = 0; i < 8; i++) { v[i] += row[i] * t; for (let j = 0; j < 8; j++) M[i][j] += row[i] * row[j]; } };
+  for (let i = 0; i < S.p.length; i++) {
+    const [x, y] = S.p[i], [u, w] = D.p[i];
+    add([x, y, 1, 0, 0, 0, -u * x, -u * y], u);
+    add([0, 0, 0, x, y, 1, -w * x, -w * y], w);
+  }
+  const h = solveLin(M, v);
+  if (!h) return null;
+  const Hn = [...h, 1];
+  return mul3(D.Ti, mul3(Hn, S.T));
+}
+
+function solveLin(A, b) {
+  const n = b.length; A = A.map(r => r.slice()); b = b.slice();
+  for (let c = 0; c < n; c++) {
+    let p = c;
+    for (let r = c + 1; r < n; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
+    [A[c], A[p]] = [A[p], A[c]]; [b[c], b[p]] = [b[p], b[c]];
+    if (Math.abs(A[c][c]) < 1e-12) return null;
+    for (let r = 0; r < n; r++) {
+      if (r === c) continue;
+      const f = A[r][c] / A[c][c];
+      if (!f) continue;
+      for (let k = c; k < n; k++) A[r][k] -= f * A[c][k];
+      b[r] -= f * b[c];
+    }
+  }
+  return b.map((v, i) => v / A[i][i]);
+}
+
+// Kegelschnitt A x² + B xy + C y² + D x + E y = 1 (Koordinaten relativ zu o, geteilt durch s)
+function fitConic(pts, o, s) {
+  const M = Array.from({ length: 5 }, () => new Array(5).fill(0)), v = new Array(5).fill(0);
+  for (const p of pts) {
+    const x = (p[0] - o[0]) / s, y = (p[1] - o[1]) / s, r = [x * x, x * y, y * y, x, y];
+    for (let i = 0; i < 5; i++) { v[i] += r[i]; for (let j = 0; j < 5; j++) M[i][j] += r[i] * r[j]; }
+  }
+  const c = solveLin(M, v);
+  return c ? ellipseFromConic(c, o, s) : null;
+}
+
+function ellipseFromConic([A, B, C, D, E], o, s) {
+  const F = -1, det = 4 * A * C - B * B;
+  if (!(det > 0)) return null;
+  const x0 = (-2 * C * D + B * E) / det, y0 = (-2 * A * E + B * D) / det;
+  const F0 = A * x0 * x0 + B * x0 * y0 + C * y0 * y0 + D * x0 + E * y0 + F;
+  let a = A, b = B / 2, c = C, k = -F0;
+  if (a + c < 0) { a = -a; b = -b; c = -c; k = -k; }
+  if (!(k > 0)) return null;
+  // in Bildkoordinaten: (p-m)ᵀ Q (p-m) = 1
+  const q = 1 / (k * s * s), Q = [a * q, b * q, c * q];
+  const tr = Q[0] + Q[2], dd = Math.sqrt((Q[0] - Q[2]) ** 2 + 4 * Q[1] * Q[1]);
+  const l1 = (tr + dd) / 2, l2 = (tr - dd) / 2;
+  if (!(l2 > 0)) return null;
+  return { m: [o[0] + x0 * s, o[1] + y0 * s], Q, ratio: Math.sqrt(l2 / l1), area: Math.PI / Math.sqrt(l1 * l2), rMin: 1 / Math.sqrt(l1), rMax: 1 / Math.sqrt(l2) };
+}
+
+const ellRho = (e, p) => { const x = p[0] - e.m[0], y = p[1] - e.m[1]; return Math.sqrt(e.Q[0] * x * x + 2 * e.Q[1] * x * y + e.Q[2] * y * y); };
+const ellAt = (e, phi) => { const c = Math.cos(phi), s = Math.sin(phi), d = 1 / Math.sqrt(e.Q[0] * c * c + 2 * e.Q[1] * c * s + e.Q[2] * s * s); return [e.m[0] + c * d, e.m[1] + s * d]; };
+
+function detectBoard(img) {
+  const W0 = img.width, H0 = img.height, src = img.data;
+  const k = Math.max(1, Math.round(Math.max(W0, H0) / 720));
+  const w = Math.floor(W0 / k), h = Math.floor(H0 / k), kk = k * k;
+  // 1 = rot, 2 = grün, 0 = sonst
+  const cls = new Uint8Array(w * h);
+  let sx = 0, sy = 0, sn = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let r = 0, g = 0, b = 0;
+    for (let dy = 0; dy < k; dy++) { let i = ((y * k + dy) * W0 + x * k) * 4; for (let dx = 0; dx < k; dx++, i += 4) { r += src[i]; g += src[i + 1]; b += src[i + 2]; } }
+    r /= kk; g /= kk; b /= kk;
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+    if (mx < 30 || d < 18) continue;
+    const sat = d / mx;
+    let hue = mx === r ? ((g - b) / d) * 60 : mx === g ? (2 + (b - r) / d) * 60 : (4 + (r - g) / d) * 60;
+    if (hue < 0) hue += 360;
+    let c = 0;
+    if ((hue < 16 || hue > 330) && sat > 0.42 && mx > 45) c = 1;
+    else if (hue > 85 && hue < 180 && sat > 0.25) c = 2;
+    if (c) { cls[y * w + x] = c; sx += x; sy += y; sn++; }
+  }
+  if (sn < 200) return { error: 'Keine roten und grünen Ringe gefunden' };
+  // Startpunkt: robuster Schwerpunkt der farbigen Pixel
+  let cx = sx / sn, cy = sy / sn;
+  for (let it = 0; it < 4; it++) {
+    const ds = [];
+    for (let i = 0; i < cls.length; i += 3) if (cls[i]) ds.push(Math.hypot(i % w - cx, (i / w | 0) - cy));
+    ds.sort((a, b) => a - b);
+    const lim = ds[ds.length >> 1] * 1.6;
+    let ax = 0, ay = 0, an = 0;
+    for (let i = 0; i < cls.length; i++) if (cls[i]) { const x = i % w, y = i / w | 0; if (Math.hypot(x - cx, y - cy) < lim) { ax += x; ay += y; an++; } }
+    if (!an) break;
+    cx = ax / an; cy = ay / an;
+  }
+  const at = (x, y) => { const xi = Math.round(x), yi = Math.round(y); return xi < 0 || yi < 0 || xi >= w || yi >= h ? 255 : cls[yi * w + xi]; };
+
+  // Strahlen: alle Stellen, an denen ein farbiger Ring nach außen endet
+  const NR = 360;
+  const castRays = (ox, oy) => {
+    const rays = [];
+    const rmax = Math.hypot(w, h);
+    for (let j = 0; j < NR; j++) {
+      const a = (j / NR) * 2 * Math.PI, dx = Math.cos(a) * 0.5, dy = Math.sin(a) * 0.5, L = [];
+      let run = 0, gap = 0, last = null;
+      for (let t = 4; t < rmax * 2; t++) {
+        const x = ox + dx * t, y = oy + dy * t, c = at(x, y);
+        if (c === 255) break;
+        if (c) { if (gap >= 4) run = 0; run++; gap = 0; last = [x, y]; }
+        else if (run) { gap++; if (gap === 4) { if (run >= 3) L.push(last); run = 0; } }
+      }
+      rays.push(L);
+    }
+    return rays;
+  };
+
+  let rays = castRays(cx, cy);
+  const all = [];
+  rays.forEach((L, j) => L.forEach(p => all.push([p[0], p[1], j])));
+  if (all.length < 50) return { error: 'Zu wenig Kanten gefunden' };
+  const minR = 0.06 * Math.min(w, h);
+  const stamp = new Int32Array(NR); let stampId = 0;
+  const coverage = (e, tol) => {
+    stampId++; let cov = 0;
+    for (const p of all) if (Math.abs(ellRho(e, p) - 1) < tol && stamp[p[2]] !== stampId) { stamp[p[2]] = stampId; cov++; }
+    return cov;
+  };
+  let rnd = 12345;
+  const rand = () => { rnd = (rnd * 1103515245 + 12345) & 0x7fffffff; return rnd / 0x7fffffff; };
+  const hyps = [];
+  for (let it = 0; it < 2500; it++) {
+    const base = Math.floor(rand() * NR), pts = [];
+    for (let q = 0; q < 5; q++) {
+      const L = rays[(base + q * NR / 5 + Math.floor((rand() - 0.5) * NR / 8) + NR) % NR];
+      if (!L.length) continue;
+      const u = rand(), rank = u < 0.55 ? 0 : u < 0.8 ? 1 : u < 0.92 ? 2 : 3;
+      pts.push(L[Math.max(0, L.length - 1 - rank)]);
+    }
+    if (pts.length < 5) continue;
+    const e = fitConic(pts, [cx, cy], 100);
+    if (!e || e.ratio < 0.3 || e.rMin < minR || e.m[0] < 0 || e.m[1] < 0 || e.m[0] > w || e.m[1] > h) continue;
+    const cov = coverage(e, 0.02);
+    if (cov >= 0.5 * NR) hyps.push({ e, cov });
+  }
+  // Die Außenkante des Doppelrings ist die größte Ellipse, die fast so gut rundum belegt ist wie die beste
+  const maxCov = hyps.reduce((m, q) => Math.max(m, q.cov), 0);
+  let best = null;
+  for (const q of hyps) if (q.cov >= 0.9 * maxCov && (!best || q.e.area > best.e.area)) best = q;
+  if (!best) return { error: 'Doppelring nicht gefunden' };
+
+  // Verfeinern: je Strahl der passendste Punkt, neu einpassen; dann Strahlen vom Ellipsenmittelpunkt
+  let e = best.e;
+  const refine = (tol) => {
+    const sel = [];
+    rays.forEach(L => {
+      let bp = null, bd = tol;
+      for (const p of L) { const d = Math.abs(ellRho(e, p) - 1); if (d < bd) { bd = d; bp = p; } }
+      if (bp) sel.push(bp);
+    });
+    const n = fitConic(sel, e.m, 100);
+    if (n) e = n;
+    return sel.length;
+  };
+  refine(0.025); refine(0.015);
+  rays = castRays(e.m[0], e.m[1]);
+  refine(0.02); const nIn = refine(0.012);
+  if (nIn < 0.5 * NR) return { error: 'Außenkante des Doppelrings unklar' };
+
+  // Farben im Doppelring rundherum abtasten
+  const M = 720, lab = new Int8Array(M);
+  for (let i = 0; i < M; i++) {
+    const phi = (i / M) * 2 * Math.PI - Math.PI, P = ellAt(e, phi);
+    let nr = 0, ng = 0;
+    for (let f = 0.9; f <= 0.996; f += 0.006) {
+      const c = at(e.m[0] + (P[0] - e.m[0]) * f, e.m[1] + (P[1] - e.m[1]) * f);
+      if (c === 1) nr++; else if (c === 2) ng++;
+    }
+    lab[i] = nr >= 2 && nr > ng * 1.5 ? 1 : ng >= 2 && ng > nr * 1.5 ? 2 : 0;
+  }
+  let known = 0; for (let i = 0; i < M; i++) if (lab[i]) known++;
+  if (known < 0.6 * M) return { error: 'Doppelring zu schlecht sichtbar' };
+  // Lücken mit dem vorigen bekannten Wert füllen
+  let start = 0; while (!lab[start]) start++;
+  for (let n = 1, cur = lab[start]; n < M; n++) { const i = (start + n) % M; if (lab[i]) cur = lab[i]; else lab[i] = cur; }
+  // Läufe bilden (zirkulär), kurze Läufe weg
+  let s0 = 0; while (lab[s0] === lab[(s0 + M - 1) % M] && s0 < M) s0++;
+  if (s0 >= M) return { error: 'Keine Farbwechsel im Doppelring' };
+  let runs = [];
+  for (let n = 0; n < M; n++) {
+    const i = (s0 + n) % M;
+    if (runs.length && runs[runs.length - 1].l === lab[i]) runs[runs.length - 1].n++;
+    else runs.push({ l: lab[i], s: s0 + n, n: 1 });
+  }
+  // Kurze Läufe (Störungen) im Nachbarn aufgehen lassen, zuletzt so lange, bis höchstens 20 übrig sind
+  const dropRun = (i) => {
+    const p = runs[(i - 1 + runs.length) % runs.length], nx = runs[(i + 1) % runs.length];
+    if (p.l === nx.l && p !== nx) {
+      p.n += runs[i].n + nx.n;
+      const ni = (i + 1) % runs.length;
+      runs = runs.filter((_, q) => q !== i && q !== ni);
+    } else { p.n += runs[i].n; runs.splice(i, 1); }
+  };
+  for (let minLen = 2; minLen <= 6; minLen++) {
+    let i;
+    while (runs.length > 2 && (i = runs.findIndex(r => r.n < minLen)) >= 0) dropRun(i);
+  }
+  while (runs.length > 20) {
+    let i = 0;
+    runs.forEach((r, q) => { if (r.n < runs[i].n) i = q; });
+    if (runs[i].n > M / 40) break;
+    dropRun(i);
+  }
+  // Startindizes neu berechnen (der erste Lauf behält seinen Anfang)
+  { let pos = runs.length ? runs[0].s : 0; for (const r of runs) { r.s = pos; pos += r.n; } }
+  if (runs.length !== 20) return { error: `Statt 20 Feldern ${runs.length} gefunden` };
+  for (let i = 0; i < 20; i++) if (runs[i].l === runs[(i + 1) % 20].l) return { error: 'Farbfolge im Doppelring passt nicht' };
+  const phiOf = (idx) => (idx / M) * 2 * Math.PI - Math.PI;
+  // 20 = rotes Feld, das am ehesten nach oben zeigt (Winkel im Bild, y nach unten: oben = -90°)
+  let i20 = -1, bestUp = 1e9;
+  runs.forEach((r, i) => {
+    if (r.l !== 1) return;
+    const mid = ellAt(e, phiOf(r.s + r.n / 2));
+    const a = Math.atan2(mid[1] - e.m[1], mid[0] - e.m[0]);
+    const d = Math.abs(Math.atan2(Math.sin(a + Math.PI / 2), Math.cos(a + Math.PI / 2)));
+    if (d < bestUp) { bestUp = d; i20 = i; }
+  });
+  // Grenze am Ende von Lauf j (im Uhrzeigersinn) = Draht SEGMENTS[j] | SEGMENTS[j+1], Brettwinkel 81 - 18 j
+  const src2 = [], dst2 = [];
+  for (let j = 0; j < 20; j++) {
+    const r = runs[(i20 + j) % 20], P = ellAt(e, phiOf(r.s + r.n));
+    const a = rad2(81 - 18 * j);
+    src2.push([R.doubleOut * Math.cos(a), R.doubleOut * Math.sin(a)]);
+    dst2.push([(P[0] + 0.5) * k, (P[1] + 0.5) * k]);
+  }
+  let H = homographyLS(src2, dst2);
+  if (!H) return { error: 'Rechnung fehlgeschlagen' };
+  // Ausreißer (einzelne schlecht erkannte Drähte) entfernen und neu rechnen
+  let errs = src2.map((p, i) => { const q = applyH(H, p[0], p[1]); return Math.hypot(q[0] - dst2[i][0], q[1] - dst2[i][1]); });
+  const med = [...errs].sort((a, b) => a - b)[10];
+  const keep = errs.map(v => v <= Math.max(3 * med, 2 * k));
+  if (keep.filter(Boolean).length >= 12 && keep.some(v => !v)) {
+    const H2 = homographyLS(src2.filter((_, i) => keep[i]), dst2.filter((_, i) => keep[i]));
+    if (H2) { H = H2; errs = src2.map((p, i) => { const q = applyH(H, p[0], p[1]); return Math.hypot(q[0] - dst2[i][0], q[1] - dst2[i][1]); }); }
+  }
+  const sortedErr = [...errs].sort((a, b) => a - b), rms = sortedErr[10];
+  const points = calibBoardPoints().map(p => { const q = applyH(H, p[0], p[1]); return [q[0] / W0, q[1] / H0]; });
+  const radiusPx = Math.sqrt(e.area / Math.PI) * k;
+  return { points, err: rms, radiusPx, wires: dst2.map(p => [p[0] / W0, p[1] / H0]) };
+}
+const rad2 = (d) => d * Math.PI / 180;
+
 function combineDarts(events) {
   if (events.length === 1) return { pos: events[0].tip, method: '1 Kamera' };
   const [e1, e2] = [...events].sort((a, b) => b.length - a.length);
@@ -1289,7 +1560,7 @@ $('svgBoard').addEventListener('click', (e) => {
 
 // ------------------------------------------------------- Kamerabild-Overlay
 function contentRect() {
-  const W = window.innerWidth, H = window.innerHeight, vw = video.videoWidth || 16, vh = video.videoHeight || 9;
+  const W = overlay.clientWidth || window.innerWidth, H = overlay.clientHeight || window.innerHeight, vw = video.videoWidth || 16, vh = video.videoHeight || 9;
   const s = Math.min(W / vw, H / vh), dw = vw * s, dh = vh * s;
   return { W, H, ox: (W - dw) / 2, oy: (H - dh) / 2, dw, dh, s, vw, vh };
 }
@@ -1341,7 +1612,7 @@ function drawOverlay() {
   });
 }
 const rad = (d) => d * Math.PI / 180;
-window.addEventListener('resize', () => drawOverlay());
+window.addEventListener('resize', () => { if (editPts) setCalH(); drawOverlay(); });
 
 // ------------------------------------------------------------- Kalibrieren
 function defaultPts() {
@@ -1355,12 +1626,56 @@ function enterCalib() {
   activePt = 0;
   document.body.classList.add('calibrating', 'showcam');
   $('calib').classList.remove('hidden'); $('board').classList.add('hidden'); $('camScreen').classList.add('hidden');
-  renderCalPts(); drawOverlay();
+  setCalH(); renderCalPts(); drawOverlay();
+  if (!(calib && calib.points)) autoCalib();
+  else calMsg('Liegt das grüne Netz nicht auf den Drähten? Tippe auf „Automatisch erkennen“.');
+}
+
+// Kamerabild nur im freien Bereich über dem Bedienfeld zeigen
+function setCalH() { document.documentElement.style.setProperty('--calh', $('calib').offsetHeight + 'px'); }
+function calMsg(t) { $('calMsg').textContent = t; setCalH(); drawOverlay(); }
+
+let autoBusy = false;
+async function autoCalib() {
+  if (autoBusy || !editPts) return;
+  autoBusy = true; $('calAuto').disabled = true;
+  calMsg('Suche die Scheibe …');
+  await sleep(50);
+  let res = null;
+  for (let tries = 0; tries < 4 && editPts; tries++) {
+    const vw = video.videoWidth, vh = video.videoHeight;
+    if (!vw) { await sleep(300); continue; }
+    const c = document.createElement('canvas'), sc = Math.min(1, 1440 / Math.max(vw, vh));
+    c.width = Math.round(vw * sc); c.height = Math.round(vh * sc);
+    const cx = c.getContext('2d', { willReadFrequently: true });
+    cx.drawImage(video, 0, 0, c.width, c.height);
+    try { res = detectBoard(cx.getImageData(0, 0, c.width, c.height)); } catch (e) { res = { error: e.message }; }
+    if (!res.error) break;
+    await sleep(350);
+  }
+  autoBusy = false; $('calAuto').disabled = false;
+  if (!editPts) return;
+  if (res && !res.error) {
+    editPts = res.points;
+    calMsg('Scheibe erkannt. Prüfe, ob die grünen Zahlen zu den Feldern passen – sonst mit „Drehen“ korrigieren. Dann Speichern.');
+  } else {
+    calMsg('Automatisch nicht gefunden (' + (res ? res.error : 'kein Kamerabild') + '). Ganze Scheibe ins Bild, gutes Licht – oder Punkte von Hand auf die Außenkante des Doppelrings ziehen.');
+  }
+}
+
+// Netz um ein Feld (18°) drehen, falls die 20 falsch zugeordnet wurde
+function rotateCalib(steps) {
+  if (!editPts) return;
+  const H = homography(calibBoardPoints(), editPts);
+  if (!H) return;
+  editPts = CALIB_ANGLES.map(a => { const b = rad(a - 18 * steps); return applyH(H, R.doubleOut * Math.cos(b), R.doubleOut * Math.sin(b)); });
+  drawOverlay();
 }
 
 function exitCalib() {
   editPts = null; $('loupe').style.display = 'none';
   document.body.classList.remove('calibrating');
+  document.documentElement.style.removeProperty('--calh');
   $('calib').classList.add('hidden');
   if (S.role === 'cam') $('camScreen').classList.remove('hidden');
   else { $('board').classList.remove('hidden'); document.body.classList.remove('showcam'); $('camBtn').classList.remove('on'); }
@@ -1408,6 +1723,10 @@ $('calib').querySelectorAll('[data-n]').forEach(b => b.onclick = () => {
   editPts[activePt] = [p[0] + dx / r.vw, p[1] + dy / r.vh]; drawOverlay();
 });
 $('calReset').onclick = () => { editPts = defaultPts(); drawOverlay(); };
+$('calAuto').onclick = autoCalib;
+$('calManual').onclick = () => { const on = $('calib').classList.toggle('manual'); $('calManual').classList.toggle('on', on); if (on) calMsg('Punkte auf die Außenkante des Doppelrings ziehen, genau auf den Draht zwischen den Zahlen. Pfeiltasten verschieben um 1 Pixel.'); else setCalH(); };
+$('calRotL').onclick = () => rotateCalib(-1);
+$('calRotR').onclick = () => rotateCalib(1);
 $('calCancel').onclick = exitCalib;
 $('calSave').onclick = () => {
   const r = contentRect();

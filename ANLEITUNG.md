@@ -75,11 +75,14 @@ Start wieder.
 
 ## 5. Kalibrieren (auf jedem Kamera-Gerät)
 
-1. **Kalibrieren** tippen.
-2. Die vier farbigen Punkte auf die **äußere Kante des Doppelrings** ziehen, genau auf den
-   Draht zwischen **20|1**, **6|10**, **3|19** und **11|14**. Eine Lupe zeigt die Stelle
-   vergrößert. Mit den Pfeiltasten verschiebst du um je 1 Pixel.
-3. Das grüne Netz muss danach auf den Drähten der Scheibe liegen. Dann **Speichern**.
+1. **Kalibrieren** tippen. Beim ersten Mal sucht die App die Scheibe automatisch
+   (sonst **Automatisch erkennen** tippen). Dafür muss die ganze Scheibe im Bild sein.
+2. Prüfen, ob die grünen Zahlen zu den Feldern passen. Sitzt das Netz um ein oder
+   mehrere Felder verdreht, mit **⟲ Drehen / Drehen ⟳** korrigieren.
+3. Klappt die Erkennung nicht: **Von Hand** tippen und die vier farbigen Punkte auf die
+   **äußere Kante des Doppelrings** ziehen, genau auf den Draht zwischen **20|1**,
+   **6|10**, **3|19** und **11|14**. Mit den Pfeiltasten verschiebst du um je 1 Pixel.
+   Dann **Speichern**.
 4. Test: Mit **Kamerabild** siehst du den zuletzt erkannten Pfeil als gelbe Linie.
 
 ## 6. Spielen
