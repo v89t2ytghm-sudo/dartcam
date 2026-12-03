@@ -275,10 +275,1257 @@ body.showcam #board .grid,body.showcam #board .hostcode{visibility:hidden}
 <div id="dim" class="hidden">Tippen zum Aufwecken – die Kamera arbeitet weiter</div>
 <div id="toast"></div>
 
-<script src="js/board.js"></script>
-<script src="js/detect.js"></script>
-<script src="js/game.js"></script>
-<script src="js/net.js"></script>
-<script src="js/app.js"></script>
+<script>
+/* ---- board.js ---- */
+// Dartscheiben-Geometrie, Feldberechnung und Mathe-Helfer (mm, Bull = 0/0, y nach oben)
+'use strict';
+const SEGMENTS = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
+const R = { bullIn: 6.35, bullOut: 15.9, tripleIn: 99, tripleOut: 107, doubleIn: 162, doubleOut: 170 };
+const CALIB_ANGLES = [81, -9, -99, 171];
+const CALIB_LABELS = ['20|1', '6|10', '3|19', '11|14'];
+const CALIB_COLORS = ['#ff5a4f', '#4fd1ff', '#ffd04f', '#c27bff'];
+
+function calibBoardPoints() {
+  return CALIB_ANGLES.map(a => [R.doubleOut * Math.cos(a * Math.PI / 180), R.doubleOut * Math.sin(a * Math.PI / 180)]);
+}
+
+function makeDart(seg, mult) {
+  seg = +seg; mult = +mult;
+  if (!seg || !mult) return { seg: 0, mult: 0, score: 0, label: 'Miss' };
+  if (seg === 25) { mult = mult >= 2 ? 2 : 1; return { seg: 25, mult, score: 25 * mult, label: mult === 2 ? 'Bull' : '25' }; }
+  return { seg, mult, score: seg * mult, label: (['', '', 'D', 'T'][mult]) + seg };
+}
+
+function scorePoint(x, y) {
+  const r = Math.hypot(x, y);
+  if (r <= R.bullIn) return makeDart(25, 2);
+  if (r <= R.bullOut) return makeDart(25, 1);
+  if (r > R.doubleOut) return makeDart(0, 0);
+  const ang = Math.atan2(y, x) * 180 / Math.PI;
+  const seg = SEGMENTS[((Math.round((90 - ang) / 18) % 20) + 20) % 20];
+  if (r >= R.tripleIn && r <= R.tripleOut) return makeDart(seg, 3);
+  if (r >= R.doubleIn) return makeDart(seg, 2);
+  return makeDart(seg, 1);
+}
+
+// 4-Punkt-Homographie src -> dst (Zeilen-Matrix mit 9 Werten)
+function homography(src, dst) {
+  const A = [], b = [];
+  for (let i = 0; i < 4; i++) {
+    const [x, y] = src[i], [u, v] = dst[i];
+    A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); b.push(u);
+    A.push([0, 0, 0, x, y, 1, -v * x, -v * y]); b.push(v);
+  }
+  for (let c = 0; c < 8; c++) {
+    let p = c;
+    for (let r = c + 1; r < 8; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
+    [A[c], A[p]] = [A[p], A[c]]; [b[c], b[p]] = [b[p], b[c]];
+    if (Math.abs(A[c][c]) < 1e-12) return null;
+    for (let r = 0; r < 8; r++) {
+      if (r === c) continue;
+      const f = A[r][c] / A[c][c];
+      for (let k = c; k < 8; k++) A[r][k] -= f * A[c][k];
+      b[r] -= f * b[c];
+    }
+  }
+  return [...b.map((v, i) => v / A[i][i]), 1];
+}
+
+function applyH(H, x, y) {
+  const w = H[6] * x + H[7] * y + H[8];
+  return [(H[0] * x + H[1] * y + H[2]) / w, (H[3] * x + H[4] * y + H[5]) / w];
+}
+
+function mul3(A, B) {
+  const C = new Array(9).fill(0);
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) for (let k = 0; k < 3; k++) C[i * 3 + j] += A[i * 3 + k] * B[k * 3 + j];
+  return C;
+}
+
+// Kameraposition aus der Homographie Scheibe -> Bild schätzen (Brennweite unbekannt)
+function estimateCamera(Hb2i, w, h) {
+  const Hc = mul3([1, 0, -w / 2, 0, 1, -h / 2, 0, 0, 1], Hb2i);
+  const a = [Hc[0], Hc[3], Hc[6]], b = [Hc[1], Hc[4], Hc[7]], t0 = [Hc[2], Hc[5], Hc[8]];
+  const c1 = a[0] * b[0] + a[1] * b[1], d1 = a[2] * b[2];
+  const c2 = (a[0] ** 2 + a[1] ** 2) - (b[0] ** 2 + b[1] ** 2), d2 = a[2] ** 2 - b[2] ** 2;
+  const den = c1 * c1 + c2 * c2;
+  const u = den > 0 ? -(c1 * d1 + c2 * d2) / den : -1;
+  const m = Math.max(w, h);
+  let f = u > 0 ? 1 / Math.sqrt(u) : 0.75 * m;
+  f = Math.min(Math.max(f, 0.35 * m), 3 * m);
+  let r1 = [a[0] / f, a[1] / f, a[2]], r2 = [b[0] / f, b[1] / f, b[2]], t = [t0[0] / f, t0[1] / f, t0[2]];
+  const n = (v) => Math.hypot(v[0], v[1], v[2]);
+  let lam = 2 / (n(r1) + n(r2));
+  if (t[2] * lam < 0) lam = -lam;
+  r1 = r1.map(v => v * lam); r2 = r2.map(v => v * lam); t = t.map(v => v * lam);
+  const r1n = r1.map(v => v / n(r1));
+  const dp = r2[0] * r1n[0] + r2[1] * r1n[1] + r2[2] * r1n[2];
+  let r2o = r2.map((v, i) => v - dp * r1n[i]); r2o = r2o.map(v => v / n(r2o));
+  const r3 = [r1n[1] * r2o[2] - r1n[2] * r2o[1], r1n[2] * r2o[0] - r1n[0] * r2o[2], r1n[0] * r2o[1] - r1n[1] * r2o[0]];
+  const dot = (p, q) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
+  const C = [-dot(r1n, t), -dot(r2o, t), -dot(r3, t)];
+  const vp = [f * r3[0] + w / 2 * r3[2], f * r3[1] + h / 2 * r3[2], r3[2]];
+  if (!C.every(Number.isFinite)) return null;
+  return { f, foot: [C[0], C[1]], height: Math.abs(C[2]), vp };
+}
+
+function lineIntersection(p1, p2, q1, q2) {
+  const d1 = [p2[0] - p1[0], p2[1] - p1[1]], d2 = [q2[0] - q1[0], q2[1] - q1[1]];
+  const n1 = Math.hypot(...d1), n2 = Math.hypot(...d2);
+  if (n1 < 1e-6 || n2 < 1e-6) return [null, 0];
+  const cross = d1[0] * d2[1] - d1[1] * d2[0];
+  if (Math.abs(cross) < 1e-9) return [null, 0];
+  const angle = Math.asin(Math.min(1, Math.abs(cross) / (n1 * n2))) * 180 / Math.PI;
+  const t = ((q1[0] - p1[0]) * d2[1] - (q1[1] - p1[1]) * d2[0]) / cross;
+  return [[p1[0] + t * d1[0], p1[1] + t * d1[1]], angle];
+}
+
+// Mehrere Kamera-Meldungen zu einem Treffer zusammenführen
+function combineDarts(events) {
+  if (events.length === 1) return { pos: events[0].tip, method: '1 Kamera' };
+  const [e1, e2] = [...events].sort((a, b) => b.length - a.length);
+  const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  const [inter, angle] = lineIntersection(e1.tip, e1.far, e2.tip, e2.far);
+  if (inter && angle >= 20 && dist(inter, e1.tip) < 35 && dist(inter, e2.tip) < 35)
+    return { pos: inter, method: 'Schnittpunkt' };
+  if (dist(e1.tip, e2.tip) > 40) return { pos: e1.tip, method: 'beste Kamera' };
+  return { pos: [(e1.tip[0] + e2.tip[0]) / 2, (e1.tip[1] + e2.tip[1]) / 2], method: 'Mittelwert' };
+}
+
+</script>
+<script>
+/* ---- detect.js ---- */
+// Pfeilerkennung für eine Kamera, komplett im Browser.
+// Ablauf: Bewegung erkennen -> warten bis ruhig -> mit Referenzbild vergleichen ->
+// Pfeil-Pixel finden -> Gerade hindurchlegen -> Spitze bestimmen -> auf die Scheibe umrechnen.
+'use strict';
+
+class Detector {
+  constructor() {
+    this.cfg = { motionT: 22, diffT: 24, stableFrames: 2, handFrac: 0.12, bigFrac: 0.15, roiR: R.doubleOut + 22 };
+    this.calib = null;       // { points: [[x,y]*4] normiert, aspect }
+    this.geomKey = '';
+    this.reset();
+    this.status = 'Nicht kalibriert';
+    this.last = null;        // letzter erkannter Pfeil (Bildkoordinaten, normiert)
+  }
+
+  reset() {
+    this.prev = null; this.ref = null; this.refC = null;
+    this.stable = 0; this.inMotion = false; this.peak = 0;
+  }
+
+  setCalibration(calib) { this.calib = calib; this.geomKey = ''; this.reset(); }
+  get calibrated() { return !!(this.calib && this.calib.points && this.calib.points.length === 4); }
+  get ready() { return this.calibrated && !!this.ref && !this.aspectBad; }
+
+  geometry(w, h) {
+    const key = w + 'x' + h + JSON.stringify(this.calib);
+    if (key === this.geomKey) return;
+    this.geomKey = key; this.w = w; this.h = h;
+    this.H = this.Hinv = this.pose = null;
+    this.roi = new Uint8Array(w * h).fill(1); this.roiArea = w * h;
+    this.aspectBad = false;
+    if (!this.calibrated) return;
+    if (this.calib.aspect && Math.abs(w / h - this.calib.aspect) > 0.05) { this.aspectBad = true; return; }
+    const img = this.calib.points.map(p => [p[0] * w, p[1] * h]);
+    this.H = homography(img, calibBoardPoints());
+    this.Hinv = homography(calibBoardPoints(), img);
+    if (!this.H || !this.Hinv) return;
+    this.pose = estimateCamera(this.Hinv, w, h);
+    const H = this.H, rr = this.cfg.roiR * this.cfg.roiR;
+    const c = applyH(this.Hinv, 0, 0), dRef = H[6] * c[0] + H[7] * c[1] + H[8];
+    let area = 0;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const d = H[6] * x + H[7] * y + H[8];
+      const bx = (H[0] * x + H[1] * y + H[2]) / d, by = (H[3] * x + H[4] * y + H[5]) / d;
+      const inside = d * dRef > 0 && bx * bx + by * by <= rr ? 1 : 0;
+      this.roi[y * w + x] = inside; area += inside;
+    }
+    this.roiArea = Math.max(1, area);
+  }
+
+  // Ein Bild verarbeiten (ImageData). Gibt eine Liste von Ereignissen zurück.
+  process(imgData) {
+    const { width: w, height: h, data } = imgData;
+    if (w !== this.w || h !== this.h) this.reset();
+    this.geometry(w, h);
+    const n = w * h;
+    // leicht weichzeichnen (Box 3x3) pro Farbkanal; stärker würde die dünne Spitze verwischen
+    const r = new Uint8ClampedArray(n), g = new Uint8ClampedArray(n), b = new Uint8ClampedArray(n);
+    for (let i = 0, j = 0; i < n; i++, j += 4) { r[i] = data[j]; g[i] = data[j + 1]; b[i] = data[j + 2]; }
+    const rb = boxBlur(r, w, h, 1), gb = boxBlur(g, w, h, 1), bb = boxBlur(b, w, h, 1);
+    const gray = new Uint8ClampedArray(n);
+    for (let i = 0; i < n; i++) gray[i] = (rb[i] * 299 + gb[i] * 587 + bb[i] * 114) / 1000;
+    this.cur = { r: rb, g: gb, b: bb };
+
+    if (!this.calibrated || this.aspectBad || !this.H) {
+      this.prev = gray;
+      this.status = this.aspectBad ? 'Ausrichtung passt nicht zur Kalibrierung' : 'Nicht kalibriert';
+      return [];
+    }
+    if (!this.prev) { this.prev = gray; return []; }
+
+    let motion = 0;
+    const T = this.cfg.motionT, roi = this.roi, prev = this.prev;
+    for (let i = 0; i < n; i++) if (roi[i] && Math.abs(gray[i] - prev[i]) > T) motion++;
+    this.prev = gray;
+    const moving = motion > Math.max(25, 0.0012 * this.roiArea);
+    if (moving) {
+      this.stable = 0;
+      if (!this.inMotion) { this.inMotion = true; this.peak = 0; }
+      this.peak = Math.max(this.peak, motion);
+    } else this.stable++;
+
+    if (!this.ref) {
+      if (this.stable >= this.cfg.stableFrames) { this.setRef(gray); this.inMotion = false; this.status = 'Bereit'; }
+      else this.status = 'Warte auf ruhiges Bild';
+      return [];
+    }
+    if (this.inMotion && this.stable >= this.cfg.stableFrames) {
+      this.inMotion = false;
+      return this.analyze(gray, this.peak);
+    }
+    // langsame Lichtänderungen übernehmen
+    if (!this.inMotion && this.stable >= 30 && this.stable % 15 === 0) {
+      const m = this.changeMask(true);
+      if (count(m) < this.dartMin()) this.setRef(gray);
+    }
+    return [];
+  }
+
+  setRef(gray) { this.ref = gray; this.refC = this.cur; }
+  dartMin() { return Math.max(30, Math.round(0.0006 * this.roiArea)); }
+
+  changeMask(restrict) {
+    const { r, g, b } = this.cur, R0 = this.refC.r, G0 = this.refC.g, B0 = this.refC.b;
+    const w = this.w, h = this.h, n = w * h, T = this.cfg.diffT, roi = this.roi;
+    let m = new Uint8Array(n);
+    for (let i = 0; i < n; i++) {
+      if (restrict && !roi[i]) continue;
+      const d = Math.max(Math.abs(r[i] - R0[i]), Math.abs(g[i] - G0[i]), Math.abs(b[i] - B0[i]));
+      if (d > T) m[i] = 1;
+    }
+    const kc = Math.max(2, Math.round(w / 320));        // halbe Kernelbreite fürs Schließen
+    m = erode(dilate(m, w, h, kc), w, h, kc);            // Lücken schließen
+    return m;
+  }
+
+  analyze(gray, peak) {
+    if (peak > this.cfg.handFrac * this.roiArea) {
+      this.setRef(gray); this.status = 'Hand erkannt – Pfeile ziehen';
+      return [{ type: 'takeout' }];
+    }
+    const mRoi = this.changeMask(true);
+    const changed = count(mRoi);
+    if (changed < this.dartMin()) return [];
+    if (changed > this.cfg.bigFrac * this.roiArea) {
+      this.setRef(gray); this.status = 'Große Veränderung – Pfeile gezogen?';
+      return [{ type: 'takeout' }];
+    }
+    // Der Pfeil ragt oft über die Scheibe hinaus: im ganzen Bild suchen
+    const mask = this.changeMask(false);
+    const comps = components(mask, this.w, this.h, this.roi);
+    let best = -1;
+    comps.forEach((c, i) => { if (c.inRoi >= this.dartMin() / 2 && (best < 0 || c.n > comps[best].n)) best = i; });
+    if (best < 0) return [];
+    const pts = this.mergeCollinear(comps, best);
+    const { tip, far, length } = this.estimateTip(pts);
+    this.setRef(gray);
+    const [tb, fb] = [applyH(this.H, tip[0], tip[1]), applyH(this.H, far[0], far[1])];
+    this.last = { tip: [tip[0] / this.w, tip[1] / this.h], far: [far[0] / this.w, far[1] / this.h], t: Date.now() };
+    this.status = 'Pfeil erkannt';
+    return [{ type: 'dart', tip: tb, far: fb, length, area: pts.length / 2 }];
+  }
+
+  // Bruchstücke eines Pfeils (z. B. schwarzer Schaft auf schwarzem Feld) zusammenführen
+  mergeCollinear(comps, best) {
+    const seed = comps[best];
+    if (!this.pose) return seed.pts;
+    const [vx, vy, vw] = this.pose.vp;
+    const cx = seed.sx / seed.n, cy = seed.sy / seed.n;
+    let dx = vx - cx * vw, dy = vy - cy * vw;
+    const dn = Math.hypot(dx, dy);
+    if (dn < 1e-9) return seed.pts;
+    dx /= dn; dy /= dn;
+    const ext = Math.hypot(seed.maxX - seed.minX, seed.maxY - seed.minY);
+    const maxD = 0.25 * this.w + 0.5 * ext, cosTol = Math.cos(18 * Math.PI / 180);
+    const parts = [seed.pts];
+    comps.forEach((c, i) => {
+      if (i === best || c.n < 8) return;
+      const ox = c.sx / c.n - cx, oy = c.sy / c.n - cy, d = Math.hypot(ox, oy);
+      if (d < 1e-6 || d > maxD) return;
+      if (Math.abs(ox * dx + oy * dy) / d >= cosTol) parts.push(c.pts);
+    });
+    if (parts.length === 1) return seed.pts;
+    const total = parts.reduce((s, p) => s + p.length, 0), out = new Float32Array(total);
+    let o = 0; for (const p of parts) { out.set(p, o); o += p.length; }
+    return out;
+  }
+
+  // Gerade durch die Pixel; Spitze = Ende, das (auf der Scheibe) dem Fußpunkt der Kamera näher ist
+  estimateTip(pts) {
+    let N = pts.length / 2, step = Math.max(1, Math.floor(N / 6000));
+    let mx = 0, my = 0, k = 0;
+    for (let i = 0; i < N; i += step) { mx += pts[2 * i]; my += pts[2 * i + 1]; k++; }
+    mx /= k; my /= k;
+    let sxx = 0, syy = 0, sxy = 0;
+    for (let i = 0; i < N; i += step) { const x = pts[2 * i] - mx, y = pts[2 * i + 1] - my; sxx += x * x; syy += y * y; sxy += x * y; }
+    const ang = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+    const vx = Math.cos(ang), vy = Math.sin(ang), nx = -vy, ny = vx;
+    const t = [], s = [];
+    for (let i = 0; i < N; i += step) { const x = pts[2 * i] - mx, y = pts[2 * i + 1] - my; t.push(x * vx + y * vy); s.push(x * nx + y * ny); }
+    const ts = Float32Array.from(t).sort();
+    const pct = (arr, p) => arr[Math.min(arr.length - 1, Math.max(0, Math.round(p / 100 * (arr.length - 1))))];
+    const tLo = pct(ts, 0.5), tHi = pct(ts, 99.5), length = tHi - tLo;
+    const at = (tt, off = 0) => [mx + vx * tt + nx * off, my + vy * tt + ny * off];
+    if (length < 12) return { tip: [mx, my], far: [mx + vx, my + vy], length };
+    const band = 0.22 * length;
+    const width = (sel) => {
+      const q = s.filter((_, i) => sel(t[i])).sort((a, b) => a - b);
+      return q.length < 3 ? 0 : pct(q, 95) - pct(q, 5);
+    };
+    let loIsTip = null;
+    if (this.pose) {
+      const lo = applyH(this.H, ...at(tLo)), hi = applyH(this.H, ...at(tHi)), F = this.pose.foot;
+      const dLo = Math.hypot(lo[0] - F[0], lo[1] - F[1]), dHi = Math.hypot(hi[0] - F[0], hi[1] - F[1]);
+      if (Math.abs(dLo - dHi) > 3) loIsTip = dLo < dHi;
+    }
+    if (loIsTip === null) loIsTip = width(v => v <= tLo + band) <= width(v => v >= tHi - band);
+    const tipT = loIsTip ? tLo : tHi, farT = loIsTip ? tHi : tLo;
+    const near = s.filter((_, i) => Math.abs(t[i] - tipT) <= Math.max(3, 0.06 * length)).sort((a, b) => a - b);
+    const off = near.length ? near[near.length >> 1] : 0;
+    return { tip: at(tipT, off), far: at(farT), length };
+  }
+}
+
+// ---------------------------------------------------------------- Bildhelfer
+function boxBlur(src, w, h, rad) {
+  const tmp = new Float32Array(w * h), out = new Uint8ClampedArray(w * h), win = 2 * rad + 1;
+  for (let y = 0; y < h; y++) {
+    const o = y * w; let acc = 0;
+    for (let x = -rad; x <= rad; x++) acc += src[o + Math.min(w - 1, Math.max(0, x))];
+    for (let x = 0; x < w; x++) {
+      tmp[o + x] = acc / win;
+      acc += src[o + Math.min(w - 1, x + rad + 1)] - src[o + Math.max(0, x - rad)];
+    }
+  }
+  for (let x = 0; x < w; x++) {
+    let acc = 0;
+    for (let y = -rad; y <= rad; y++) acc += tmp[Math.min(h - 1, Math.max(0, y)) * w + x];
+    for (let y = 0; y < h; y++) {
+      out[y * w + x] = acc / win;
+      acc += tmp[Math.min(h - 1, y + rad + 1) * w + x] - tmp[Math.max(0, y - rad) * w + x];
+    }
+  }
+  return out;
+}
+
+// Binäre Morphologie mit quadratischem Kernel (2*rad+1), getrennt nach Zeilen und Spalten
+function morph(m, w, h, rad, isDilate) {
+  const tmp = new Uint8Array(w * h), out = new Uint8Array(w * h);
+  const pass = (src, dst, len, count, idx) => {
+    for (let l = 0; l < count; l++) {
+      let acc = 0;
+      for (let i = 0; i <= rad && i < len; i++) acc += src[idx(l, i)];
+      for (let i = 0; i < len; i++) {
+        const lo = i - rad, hi = i + rad;
+        const winLen = Math.min(len - 1, hi) - Math.max(0, lo) + 1;
+        dst[idx(l, i)] = isDilate ? (acc > 0 ? 1 : 0) : (acc === winLen ? 1 : 0);
+        if (hi + 1 < len) acc += src[idx(l, hi + 1)];
+        if (lo >= 0) acc -= src[idx(l, lo)];
+      }
+    }
+  };
+  pass(m, tmp, w, h, (l, i) => l * w + i);
+  pass(tmp, out, h, w, (l, i) => i * w + l);
+  return out;
+}
+const dilate = (m, w, h, r) => morph(m, w, h, r, true);
+const erode = (m, w, h, r) => morph(m, w, h, r, false);
+function count(m) { let c = 0; for (let i = 0; i < m.length; i++) c += m[i]; return c; }
+
+// Zusammenhängende Flächen (8er-Nachbarschaft)
+function components(mask, w, h, roi) {
+  const n = w * h, lab = new Int32Array(n).fill(-1), stack = new Int32Array(n), comps = [];
+  for (let s = 0; s < n; s++) {
+    if (!mask[s] || lab[s] >= 0) continue;
+    const id = comps.length, pts = [];
+    let sp = 0, cnt = 0, inRoi = 0, sx = 0, sy = 0, minX = w, maxX = 0, minY = h, maxY = 0;
+    stack[sp++] = s; lab[s] = id;
+    while (sp) {
+      const p = stack[--sp], x = p % w, y = (p - x) / w;
+      cnt++; inRoi += roi[p]; sx += x; sy += y; pts.push(x, y);
+      if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y;
+      for (let dy = -1; dy <= 1; dy++) {
+        const yy = y + dy; if (yy < 0 || yy >= h) continue;
+        for (let dx = -1; dx <= 1; dx++) {
+          const xx = x + dx; if (xx < 0 || xx >= w) continue;
+          const q = yy * w + xx;
+          if (mask[q] && lab[q] < 0) { lab[q] = id; stack[sp++] = q; }
+        }
+      }
+    }
+    comps.push({ n: cnt, inRoi, sx, sy, minX, maxX, minY, maxY, pts: Float32Array.from(pts) });
+  }
+  return comps;
+}
+
+</script>
+<script>
+/* ---- game.js ---- */
+// X01-Spiellogik: 301/501/701, Double-In/-Out, Bust, Undo, Checkouts
+'use strict';
+
+class Game {
+  constructor(saved) {
+    this.history = [];
+    if (saved && saved.players) Object.assign(this, saved, { history: [] });
+    else this.newGame(['Spieler 1'], 501, true, false);
+  }
+
+  newGame(names, start = 501, doubleOut = true, doubleIn = false) {
+    names = names.map(n => String(n).trim().slice(0, 20)).filter(Boolean).slice(0, 8);
+    if (!names.length) names = ['Spieler 1'];
+    Object.assign(this, {
+      start: +start, doubleOut: !!doubleOut, doubleIn: !!doubleIn,
+      players: names.map(n => ({ name: n, score: +start, darts: 0, points: 0, legs: 0, started: !doubleIn, last: null })),
+      cur: 0, visit: [], vstate: 'open', winner: null, legStarter: 0, msg: 'Neues Spiel', history: []
+    });
+  }
+
+  data() { const { history, ...d } = this; return JSON.parse(JSON.stringify(d)); }
+  snap() { this.history.push(JSON.stringify(this.data())); if (this.history.length > 300) this.history.shift(); }
+  undo() {
+    if (!this.history.length) return false;
+    Object.assign(this, JSON.parse(this.history.pop())); this.msg = 'Rückgängig'; return true;
+  }
+
+  player() { return this.players[this.cur]; }
+  visitSum() { return this.visit.reduce((s, d) => s + (d.counts === false ? 0 : d.score), 0); }
+  remaining() { return this.vstate === 'bust' ? this.player().score : this.player().score - this.visitSum(); }
+
+  addDart(dart, source = 'manuell', extra = {}) {
+    if (this.winner !== null) { this.msg = 'Leg beendet – „Nächstes Leg“ tippen'; return null; }
+    if (this.vstate !== 'open') { this.msg = 'Aufnahme voll – Pfeile ziehen oder „Weiter“'; return null; }
+    this.snap();
+    const d = { ...dart, source, ...extra };
+    this.visit.push(d); this.evaluate(); return d;
+  }
+
+  editDart(i, dart) {
+    if (i < 0 || i >= this.visit.length) return false;
+    this.snap(); this.visit[i] = { ...dart, source: 'korrigiert' };
+    this.winner = null; this.evaluate(); return true;
+  }
+
+  removeDart(i) {
+    if (i < 0 || i >= this.visit.length) return false;
+    this.snap(); this.visit.splice(i, 1); this.winner = null; this.evaluate(); return true;
+  }
+
+  evaluate() {
+    const p = this.player();
+    let started = p.started;
+    for (const d of this.visit) { if (!started && d.mult === 2) started = true; d.counts = started; }
+    const rest = p.score - this.visitSum(), last = this.visit[this.visit.length - 1];
+    this.vstate = 'open'; this.winner = null;
+    if (!last) { this.msg = ''; return; }
+    if (rest < 0 || (this.doubleOut && rest === 1)) { this.vstate = 'bust'; this.msg = 'Überworfen!'; }
+    else if (rest === 0) {
+      if (this.doubleOut && last.mult !== 2) { this.vstate = 'bust'; this.msg = 'Überworfen – nicht mit Doppel beendet'; }
+      else { this.vstate = 'won'; this.winner = this.cur; this.msg = `${p.name} gewinnt das Leg!`; }
+    } else if (this.visit.length >= 3) { this.vstate = 'full'; this.msg = `${this.visitSum()} – Pfeile ziehen`; }
+    else this.msg = '';
+  }
+
+  nextTurn() {
+    if (this.winner !== null) return this.nextLeg();
+    this.snap();
+    const p = this.player(), bust = this.vstate === 'bust', total = bust ? 0 : this.visitSum();
+    p.score -= total; p.darts += 3; p.points += total;
+    if (this.visit.some(d => d.mult === 2 && d.counts)) p.started = true;
+    p.last = { total, bust };
+    this.visit = []; this.vstate = 'open';
+    this.cur = (this.cur + 1) % this.players.length;
+    this.msg = `${this.player().name} ist dran`;
+    return { total, bust };
+  }
+
+  nextLeg() {
+    this.snap();
+    if (this.winner !== null) {
+      const w = this.players[this.winner];
+      w.points += this.visitSum(); w.darts += this.visit.length; w.legs++;
+    }
+    for (const p of this.players) { p.score = this.start; p.started = !this.doubleIn; p.last = null; }
+    this.legStarter = (this.legStarter + 1) % this.players.length;
+    this.cur = this.legStarter; this.visit = []; this.vstate = 'open'; this.winner = null;
+    this.msg = `Neues Leg – ${this.player().name} beginnt`;
+    return true;
+  }
+
+  view() {
+    const dartsLeft = this.vstate === 'open' ? 3 - this.visit.length : 0;
+    return {
+      ...this.data(),
+      players: this.players.map((p, i) => ({
+        name: p.name, legs: p.legs, last: p.last, started: p.started,
+        score: i === this.cur ? this.remaining() : p.score,
+        avg: p.darts ? p.points / p.darts * 3 : 0
+      })),
+      visitSum: this.vstate === 'bust' ? 0 : this.visitSum(),
+      checkout: this.vstate === 'open' && this.player().started ? checkout(this.remaining(), dartsLeft, this.doubleOut) : null,
+      canUndo: this.history.length > 0
+    };
+  }
+}
+
+// ---------------------------------------------------------------- Checkouts
+const ALL_DARTS = (() => {
+  const d = [];
+  for (let s = 20; s >= 1; s--) d.push(makeDart(s, 3));
+  d.push(makeDart(25, 2));
+  for (let s = 20; s >= 1; s--) d.push(makeDart(s, 2));
+  d.push(makeDart(25, 1));
+  for (let s = 20; s >= 1; s--) d.push(makeDart(s, 1));
+  return d;
+})();
+const FINISH_PREF = { 40: 0, 32: 1, 16: 2, 36: 3, 24: 4, 20: 5, 8: 6, 12: 7, 18: 8, 28: 9, 10: 10, 4: 11, 50: 20 };
+const SETUP_PREF = { 60: 0, 57: 1, 54: 2, 51: 3, 20: 4, 19: 5, 18: 6, 50: 7, 25: 8 };
+const finishCost = d => FINISH_PREF[d.score] ?? (d.seg === 25 ? 20 : 12);
+const setupCost = d => {
+  let c = SETUP_PREF[d.score] ?? 10;
+  if (d.mult === 1 && d.seg !== 25) c = Math.min(c, 3 + (20 - d.seg) * 0.2);
+  return c;
+};
+const coCache = new Map();
+
+function checkout(rest, darts, doubleOut = true) {
+  if (rest > 170 || rest < 2 || darts < 1) return null;
+  const key = rest + ':' + darts + ':' + doubleOut;
+  if (coCache.has(key)) return coCache.get(key);
+  const fin = ALL_DARTS.filter(d => doubleOut ? d.mult === 2 : true);
+  const setup3 = ALL_DARTS.filter(d => d.mult === 3 || d.seg === 25 || d.score >= 20);
+  let best = null;
+  const consider = (cost, labels) => { if (!best || cost < best[0]) best = [cost, labels]; };
+  for (let n = 1; n <= darts && !best; n++) {
+    if (n === 1) fin.forEach(f => { if (f.score === rest) consider(finishCost(f), [f.label]); });
+    else if (n === 2) for (const a of ALL_DARTS) for (const f of fin) { if (a.score + f.score === rest) consider(setupCost(a) + finishCost(f), [a.label, f.label]); }
+    else for (const a of setup3) for (const b of ALL_DARTS) {
+      const need = rest - a.score - b.score;
+      if (need <= 0) continue;
+      for (const f of fin) if (f.score === need) consider(setupCost(a) + setupCost(b) + finishCost(f), [a.label, b.label, f.label]);
+    }
+  }
+  const res = best ? best[1] : null;
+  coCache.set(key, res);
+  return res;
+}
+
+</script>
+<script>
+/* ---- net.js ---- */
+// Verbindung zwischen Geräten: PeerJS (WebRTC, Kopplung per Code).
+// Für Tests im selben Browser: ?transport=bc nutzt einen BroadcastChannel.
+'use strict';
+
+const PEER_PREFIX = 'dartcam-v1-';
+const PEERJS_URLS = [
+  'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js',
+  'https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js'
+];
+const TRANSPORT = new URLSearchParams(location.search).get('transport') === 'bc' ? 'bc' : 'peer';
+
+function loadPeerJS() {
+  if (window.Peer) return Promise.resolve();
+  return PEERJS_URLS.reduce((p, url) => p.catch(() => new Promise((res, rej) => {
+    const s = document.createElement('script');
+    s.src = url; s.onload = () => window.Peer ? res() : rej(); s.onerror = rej;
+    document.head.appendChild(s);
+  })), Promise.reject()).catch(() => { throw new Error('Verbindungsbaustein konnte nicht geladen werden (Internet?)'); });
+}
+
+const randId = () => Math.random().toString(36).slice(2, 10);
+
+// Anzeige-Gerät: nimmt Verbindungen von Kameras an
+class HostLink {
+  constructor(code, on) { this.code = code; this.on = on; this.conns = new Map(); this.closed = false; }
+
+  async start() {
+    if (TRANSPORT === 'bc') {
+      this.bc = new BroadcastChannel('dc-' + this.code);
+      this.bc.onmessage = (e) => {
+        const m = e.data; if (m.to !== 'host') return;
+        if (!this.conns.has(m.from)) { this.conns.set(m.from, { bc: true }); this.on.peers(this.conns.size); }
+        this.on.message(m.from, m.msg);
+      };
+      this.on.status('bereit');
+      return;
+    }
+    await loadPeerJS();
+    this.retry = 0;
+    this.open();
+  }
+
+  open() {
+    if (this.closed) return;
+    this.on.status('verbinde …');
+    const peer = this.peer = new Peer(PEER_PREFIX + this.code, { debug: 0 });
+    peer.on('open', () => { this.retry = 0; this.on.status('bereit'); });
+    peer.on('connection', (conn) => {
+      conn.on('open', () => { this.conns.set(conn.peer, conn); this.on.peers(this.conns.size); });
+      conn.on('data', (d) => this.on.message(conn.peer, d));
+      const drop = () => { this.conns.delete(conn.peer); this.on.gone(conn.peer); this.on.peers(this.conns.size); };
+      conn.on('close', drop); conn.on('error', drop);
+    });
+    peer.on('disconnected', () => { if (!this.closed) setTimeout(() => peer.destroyed || peer.reconnect(), 1500); });
+    peer.on('error', (err) => {
+      if (err.type === 'unavailable-id' && this.retry++ < 8) {
+        this.on.status('Code noch belegt, neuer Versuch …');
+        peer.destroy(); setTimeout(() => this.open(), 4000);
+      } else if (['network', 'server-error', 'socket-error', 'socket-closed'].includes(err.type)) {
+        this.on.status('keine Verbindung zum Vermittlungsserver – neuer Versuch');
+        peer.destroy(); setTimeout(() => this.open(), 5000);
+      } else this.on.status('Fehler: ' + err.type);
+    });
+  }
+
+  broadcast(msg) {
+    if (this.bc) { this.bc.postMessage({ to: 'cams', msg }); return; }
+    for (const c of this.conns.values()) { try { c.open && c.send(msg); } catch (e) { /* ignorieren */ } }
+  }
+
+  close() { this.closed = true; if (this.peer) this.peer.destroy(); if (this.bc) this.bc.close(); }
+}
+
+// Kamera-Gerät: verbindet sich mit der Anzeige
+class ClientLink {
+  constructor(code, on) { this.code = code; this.on = on; this.connected = false; this.closed = false; this.id = randId(); }
+
+  async start() {
+    if (TRANSPORT === 'bc') {
+      this.bc = new BroadcastChannel('dc-' + this.code);
+      this.bc.onmessage = (e) => { if (e.data.to === 'cams') this.on.message(e.data.msg); };
+      this.connected = true; this.on.status(true, 'verbunden (Test)');
+      return;
+    }
+    await loadPeerJS();
+    this.open();
+  }
+
+  open() {
+    if (this.closed) return;
+    this.on.status(false, 'verbinde …');
+    const peer = this.peer = new Peer({ debug: 0 });
+    peer.on('open', () => this.connect());
+    peer.on('error', (err) => {
+      this.connected = false;
+      const txt = err.type === 'peer-unavailable' ? 'Anzeige mit diesem Code nicht gefunden' : 'Verbindungsfehler: ' + err.type;
+      this.on.status(false, txt + ' – neuer Versuch');
+      if (err.type !== 'peer-unavailable') { peer.destroy(); setTimeout(() => this.open(), 4000); }
+      else setTimeout(() => this.connect(), 4000);
+    });
+    peer.on('disconnected', () => { if (!this.closed) setTimeout(() => peer.destroyed || peer.reconnect(), 1500); });
+  }
+
+  connect() {
+    if (this.closed || !this.peer || this.peer.destroyed) return;
+    const conn = this.conn = this.peer.connect(PEER_PREFIX + this.code, { reliable: true });
+    conn.on('open', () => { this.connected = true; this.on.status(true, 'verbunden'); });
+    conn.on('data', (d) => this.on.message(d));
+    const lost = () => {
+      if (this.conn !== conn) return;
+      this.connected = false; this.on.status(false, 'Verbindung verloren – neuer Versuch');
+      setTimeout(() => this.connect(), 3000);
+    };
+    conn.on('close', lost); conn.on('error', lost);
+  }
+
+  send(msg) {
+    if (this.bc) { this.bc.postMessage({ to: 'host', from: this.id, msg }); return; }
+    if (this.connected && this.conn && this.conn.open) { try { this.conn.send(msg); } catch (e) { /* ignorieren */ } }
+  }
+
+  close() { this.closed = true; if (this.peer) this.peer.destroy(); if (this.bc) this.bc.close(); }
+}
+
+</script>
+<script>
+/* ---- app.js ---- */
+// DartCam – Oberfläche, Kamera, Kalibrierung, Rollen und Zusammenspiel
+'use strict';
+{
+const $ = (id) => document.getElementById(id);
+const LS = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* privat-Modus */ } }
+};
+const params = new URLSearchParams(location.search);
+const NOCAM = params.get('nocam') === '1';          // nur für Tests
+const isIPad = /iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const defaultName = isIPad ? 'iPad' : /iPhone/.test(navigator.userAgent) ? 'iPhone' : 'Kamera';
+
+const S = Object.assign({ role: null, code: null, joinCode: '', name: defaultName, useCam: false, voice: true,
+  voiceEach: true, autoNext: true, sens: 24, res: '1280x720', dev: '' }, LS.get('dc2_settings', {}));
+const saveS = () => LS.set('dc2_settings', S);
+let calib = LS.get('dc2_calib', null);
+const det = new Detector();
+det.cfg.diffT = S.sens;
+det.setCalibration(calib);
+let game = new Game(LS.get('dc2_game', null));
+let link = null;
+const remotes = new Map();   // Kameras anderer Geräte: id -> {name, ready, fps, text, seen}
+let hostView = null;         // Spielstand, den die Kamera von der Anzeige bekommt
+
+const video = $('video'), overlay = $('overlay'), octx = overlay.getContext('2d');
+const proc = document.createElement('canvas'), pctx = proc.getContext('2d', { willReadFrequently: true });
+const PROC_W = 960;
+let stream = null, camOn = false, loopOn = false, fps = 0, frameTimes = [], wakeLock = null;
+
+// ------------------------------------------------------------------ Hilfen
+function toast(msg) {
+  const t = $('toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2400);
+}
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function say(text) {
+  if (!window.speechSynthesis || !text) return;
+  try {
+    const u = new SpeechSynthesisUtterance(String(text));
+    u.lang = 'de-DE'; u.rate = 1.05;
+    const v = speechSynthesis.getVoices().find(v => v.lang && v.lang.startsWith('de'));
+    if (v) u.voice = v;
+    speechSynthesis.cancel(); speechSynthesis.speak(u);
+  } catch (e) { /* ohne Ton weiter */ }
+}
+const spoken = (d) => d.score === 0 ? 'daneben' : d.label === 'Bull' ? 'Bull' : d.mult === 3 ? 'Triple ' + d.seg : d.mult === 2 ? 'Double ' + d.seg : String(d.score);
+
+// ------------------------------------------------------------------ Kamera
+async function startCamera() {
+  if (NOCAM) { camOn = true; return; }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    toast('Kamera nicht verfügbar – Seite muss über HTTPS geöffnet sein'); return;
+  }
+  stopCamera();
+  const [w, h] = S.res.split('x').map(Number);
+  const v = S.dev ? { deviceId: { exact: S.dev }, width: { ideal: w }, height: { ideal: h } }
+                  : { facingMode: { ideal: 'environment' }, width: { ideal: w }, height: { ideal: h } };
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: v });
+  } catch (e) {
+    toast('Kamera konnte nicht gestartet werden: ' + e.message); return;
+  }
+  video.srcObject = stream;
+  try { await video.play(); } catch (e) { /* startet beim nächsten Tippen */ }
+  camOn = true; keepAwake(); listDevices(); runLoop();
+}
+
+function stopCamera() {
+  camOn = false;
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = null; video.srcObject = null;
+}
+
+async function listDevices() {
+  try {
+    const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+    $('mDev').innerHTML = '<option value="">Rückkamera (Standard)</option>' +
+      devs.map((d, i) => `<option value="${esc(d.deviceId)}">${esc(d.label || 'Kamera ' + (i + 1))}</option>`).join('');
+    $('mDev').value = devs.some(d => d.deviceId === S.dev) ? S.dev : '';
+  } catch (e) { /* egal */ }
+}
+
+async function keepAwake() {
+  try { if ('wakeLock' in navigator && !wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); } } catch (e) { /* nicht unterstützt */ }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  if (S.role) keepAwake();
+  if (camOn && !NOCAM && (!stream || !stream.active)) startCamera();
+});
+
+async function runLoop() {
+  if (loopOn) return; loopOn = true;
+  while (camOn && !NOCAM) {
+    const t0 = performance.now();
+    try { grabAndProcess(); } catch (e) { console.error(e); }
+    await sleep(Math.max(15, 110 - (performance.now() - t0)));
+  }
+  loopOn = false;
+}
+
+function grabAndProcess() {
+  const vw = video.videoWidth, vh = video.videoHeight;
+  if (!vw || video.readyState < 2) return;
+  const pw = Math.min(PROC_W, vw), ph = Math.round(vh * pw / vw);
+  if (proc.width !== pw || proc.height !== ph) { proc.width = pw; proc.height = ph; }
+  pctx.drawImage(video, 0, 0, pw, ph);
+  feed(pctx.getImageData(0, 0, pw, ph));
+}
+
+function feed(img) {
+  const now = performance.now();
+  frameTimes = frameTimes.filter(t => now - t < 2000); frameTimes.push(now); fps = frameTimes.length / 2;
+  const evs = det.process(img);
+  for (const e of evs) onLocalEvent(e);
+  if (document.body.classList.contains('showcam')) drawOverlay();
+  return evs;
+}
+
+function localCamActive() { return camOn && (S.role === 'solo' || S.role === 'cam' || (S.role === 'host' && S.useCam)); }
+
+// ------------------------------------------------------------- Ereignisse
+function onLocalEvent(e) {
+  if (S.role === 'cam') {
+    if (link) link.send({ t: e.type, name: S.name, tip: e.tip, far: e.far, length: e.length });
+    if (e.type === 'dart') { const d = scorePoint(...e.tip); $('hudLast').textContent = d.label; }
+  } else fusion.add({ ...e, cam: 'local' });
+}
+
+function activeCams() {
+  let n = localCamActive() && det.ready ? 1 : 0;
+  const now = Date.now();
+  for (const r of remotes.values()) if (r.ready && now - r.seen < 3500) n++;
+  return n;
+}
+
+const fusion = {
+  pending: [], timer: null, lastTakeout: 0,
+  add(ev) {
+    const now = Date.now();
+    if (ev.type === 'takeout') {
+      this.cancel(); this.pending = [];
+      if (now - this.lastTakeout > 2000) { this.lastTakeout = now; onTakeout(); }
+      return;
+    }
+    if (ev.type !== 'dart' || now - this.lastTakeout < 1500) return;
+    if (this.pending.some(p => p.cam === ev.cam)) this.resolve();
+    this.pending.push(ev);
+    if (this.pending.length >= Math.max(1, activeCams())) this.resolve();
+    else if (!this.timer) this.timer = setTimeout(() => this.resolve(), 900);
+  },
+  cancel() { clearTimeout(this.timer); this.timer = null; },
+  resolve() {
+    this.cancel();
+    const evs = this.pending; this.pending = [];
+    if (!evs.length) return;
+    const r = combineDarts(evs);
+    const d = scorePoint(r.pos[0], r.pos[1]);
+    addDart(d, 'Kamera', { pos: [+r.pos[0].toFixed(1), +r.pos[1].toFixed(1)], method: r.method });
+  }
+};
+
+let flashIndex = -1;
+function addDart(d, source, extra) {
+  const added = game.addDart(d, source, extra);
+  if (!added) { toast(game.msg); return; }
+  flashIndex = game.visit.length - 1;
+  const parts = [];
+  if (S.voiceEach) parts.push(spoken(d));
+  if (game.vstate === 'bust') parts.push('Überworfen');
+  else if (game.vstate === 'won') parts.push('Game shot');
+  else if (game.vstate === 'full' && S.voice) parts.push(game.visitSum() === 0 ? 'Keine Punkte' : String(game.visitSum()));
+  say(parts.join('. '));
+  changed();
+}
+
+function nextTurn(auto) {
+  const wasOpen = game.vstate === 'open' && game.visit.length > 0;
+  if (game.winner !== null) { game.nextLeg(); say(game.players.length > 1 ? game.player().name + ' beginnt' : ''); changed(); return; }
+  const r = game.nextTurn();
+  const parts = [];
+  if (wasOpen && S.voice) parts.push(r.total === 0 ? 'Keine Punkte' : String(r.total));
+  if (game.players.length > 1 && S.voice) parts.push(game.player().name);
+  if (parts.length) say(parts.join('. '));
+  changed();
+  if (auto) toast('Nächster Spieler: ' + game.player().name);
+}
+
+function onTakeout() {
+  if (S.autoNext && game.winner === null && game.visit.length) nextTurn(true);
+}
+
+function changed() {
+  LS.set('dc2_game', game.data());
+  render();
+  if (S.role === 'host' && link) link.broadcast(stateMsg());
+}
+
+function stateMsg() {
+  const v = game.view(), last = game.visit[game.visit.length - 1];
+  return { t: 'state', name: game.player().name, score: v.players[v.cur].score, last: last ? last.label : null, sum: v.visitSum, vstate: v.vstate };
+}
+
+// ------------------------------------------------------------- Rollen
+async function startRole(role) {
+  S.role = role; saveS();
+  try { speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch (e) { /* entsperrt Ton auf iOS */ }
+  $('welcome').classList.add('hidden');
+  if (link) { link.close(); link = null; }
+  remotes.clear();
+  if (role === 'cam') {
+    $('camScreen').classList.remove('hidden'); $('board').classList.add('hidden');
+    document.body.classList.add('showcam');
+    await startCamera();
+    link = new ClientLink(S.joinCode, {
+      status: (ok, txt) => { const p = $('camPill'); p.className = 'pill ' + (ok ? 'ok' : 'err'); p.innerHTML = '<i></i>' + esc(txt); },
+      message: (m) => { if (m && m.t === 'state') { hostView = m; renderHud(); } }
+    });
+    link.start().catch(err => toast(err.message));
+  } else {
+    $('board').classList.remove('hidden'); $('camScreen').classList.add('hidden');
+    document.body.classList.remove('showcam');
+    if (role === 'host') {
+      if (!S.code) { S.code = String(Math.floor(100000 + Math.random() * 900000)); saveS(); }
+      $('hostCode').classList.remove('hidden'); $('codeTxt').textContent = S.code;
+      link = new HostLink(S.code, {
+        status: (txt) => { $('linkState').textContent = txt; },
+        peers: () => render(),
+        gone: (id) => { remotes.delete(id); render(); },
+        message: onRemote
+      });
+      link.start().catch(err => { $('linkState').textContent = err.message; });
+      if (S.useCam) await startCamera(); else stopCamera();
+    } else {
+      $('hostCode').classList.add('hidden');
+      await startCamera();
+    }
+  }
+  render();
+}
+
+function onRemote(id, m) {
+  if (!m || typeof m !== 'object') return;
+  const r = remotes.get(id) || { name: 'Kamera', ready: false, fps: 0, text: '', seen: 0 };
+  r.seen = Date.now();
+  if (typeof m.name === 'string') r.name = m.name.slice(0, 16);
+  if (m.t === 'status') { r.ready = !!m.ready; r.fps = +m.fps || 0; r.text = String(m.text || '').slice(0, 60); remotes.set(id, r); renderPills(); return; }
+  remotes.set(id, r);
+  const ok = (p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite);
+  if (m.t === 'dart' && ok(m.tip) && ok(m.far)) fusion.add({ type: 'dart', cam: id, tip: m.tip, far: m.far, length: +m.length || 0 });
+  else if (m.t === 'takeout') fusion.add({ type: 'takeout', cam: id });
+  if (link) link.broadcast(stateMsg());
+}
+
+// Kamera meldet ihren Zustand jede Sekunde an die Anzeige
+setInterval(() => {
+  if (S.role === 'cam' && link) {
+    link.send({ t: 'status', name: S.name, ready: det.ready && camOn, fps, text: det.status });
+    renderHud();
+  } else if (S.role) renderPills();
+}, 1000);
+
+// ------------------------------------------------------------- Darstellung
+function camPill(name, ready, txt, f) {
+  const cls = ready ? 'ok' : txt === 'Offline' ? 'err' : 'warn';
+  return `<span class="pill ${cls}" title="${esc(txt)}"><i></i>${esc(name)}: ${esc(ready ? 'bereit · ' + Math.round(f) + ' fps' : txt)}</span>`;
+}
+
+function renderPills() {
+  let h = '';
+  if (localCamActive()) h += camPill('Kamera', det.ready, det.status, fps);
+  const now = Date.now();
+  for (const r of remotes.values()) h += camPill(r.name, r.ready && now - r.seen < 3500, now - r.seen < 3500 ? r.text : 'Offline', r.fps);
+  if (!h) h = S.role === 'host' ? '<span class="pill warn"><i></i>Noch keine Kamera gekoppelt</span>' : '';
+  $('pills').innerHTML = h;
+}
+
+function renderHud() {
+  $('hudStatus').textContent = `${det.status}${camOn ? ' · ' + Math.round(fps) + ' fps' : ''}`;
+  if (hostView) { $('hudName').textContent = hostView.name; $('hudScore').textContent = hostView.score; if (hostView.last) $('hudLast').textContent = hostView.last; else $('hudLast').textContent = '–'; }
+}
+
+function render() {
+  if (!S.role || S.role === 'cam') return;
+  renderPills();
+  const v = game.view();
+  $('players').innerHTML = v.players.map((p, i) => {
+    const last = p.last ? (p.last.bust ? '<span class="bust">zuletzt überworfen</span>' : `<span>zuletzt ${p.last.total}</span>`) : '';
+    return `<div class="pl ${i === v.cur ? 'cur' : ''}"><div class="nm"><span>${esc(p.name)}</span><span class="mute">Legs ${p.legs}</span></div>
+      <div class="sc">${p.score}</div><div class="meta"><span>Ø ${p.avg.toFixed(1)}</span>${last}${p.started ? '' : '<span>wartet auf Double-In</span>'}</div></div>`;
+  }).join('');
+  let s = '';
+  for (let i = 0; i < 3; i++) {
+    const d = v.visit[i];
+    s += d ? `<button class="slot ${i === flashIndex ? 'new' : ''}" data-i="${i}"><span class="l">${esc(d.label)}</span><span class="s">${esc(d.source)}${d.method ? ' · ' + esc(d.method) : ''}</span></button>`
+           : `<div class="slot empty"><span class="l">–</span><span class="s">Pfeil ${i + 1}</span></div>`;
+  }
+  flashIndex = -1;
+  $('slots').innerHTML = s;
+  $('slots').querySelectorAll('[data-i]').forEach(b => b.onclick = () => openKeypad(+b.dataset.i));
+  $('vsum').textContent = v.visitSum;
+  const msg = $('msg'); msg.textContent = v.msg || '';
+  msg.className = v.vstate === 'bust' ? 'bust' : v.vstate === 'won' ? 'won' : '';
+  $('checkout').textContent = v.checkout ? 'Checkout: ' + v.checkout.join(' · ') : '';
+  $('nextBtn').textContent = v.winner !== null ? 'Nächstes Leg' : 'Weiter';
+  $('undoBtn').disabled = !v.canUndo;
+  const hits = v.visit.filter(d => d.pos);
+  $('hits').innerHTML = hits.map((d, i) => `<circle class="hit ${i === hits.length - 1 ? 'last' : ''}" cx="${d.pos[0]}" cy="${-d.pos[1]}" r="7"/>`).join('');
+}
+
+function boardSVG() {
+  const rad = (d) => d * Math.PI / 180, pt = (r, a) => `${(r * Math.cos(rad(a))).toFixed(2)},${(-r * Math.sin(rad(a))).toFixed(2)}`;
+  const ring = (r1, r2, a1, a2, fill) => `<path d="M${pt(r1, a1)} L${pt(r2, a1)} A${r2},${r2} 0 0 0 ${pt(r2, a2)} L${pt(r1, a2)} A${r1},${r1} 0 0 1 ${pt(r1, a1)} Z" fill="${fill}" stroke="#a7b1aa" stroke-width=".6"/>`;
+  let s = '<circle r="226" fill="#101614"/><circle r="170" fill="#111"/>';
+  SEGMENTS.forEach((num, i) => {
+    const a1 = 90 - i * 18 - 9, a2 = a1 + 18, dark = i % 2 === 0;
+    const base = dark ? '#191919' : '#f1e4c6', col = dark ? '#e0463a' : '#22a559';
+    s += ring(R.bullOut, R.tripleIn, a1, a2, base) + ring(R.tripleIn, R.tripleOut, a1, a2, col) +
+         ring(R.tripleOut, R.doubleIn, a1, a2, base) + ring(R.doubleIn, R.doubleOut, a1, a2, col);
+    const [x, y] = pt(197, 90 - i * 18).split(',');
+    s += `<text x="${x}" y="${y}" fill="#eef3ef" font-size="23" font-weight="700" text-anchor="middle" dominant-baseline="central">${num}</text>`;
+  });
+  return s + `<circle r="${R.bullOut}" fill="#22a559" stroke="#a7b1aa" stroke-width=".6"/><circle r="${R.bullIn}" fill="#e0463a" stroke="#a7b1aa" stroke-width=".6"/><g id="hits"></g>`;
+}
+$('svgBoard').innerHTML = boardSVG();
+$('svgBoard').addEventListener('click', (e) => {
+  const svg = $('svgBoard'), p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY;
+  const q = p.matrixTransform(svg.getScreenCTM().inverse());
+  addDart(scorePoint(q.x, -q.y), 'Klick', { pos: [+q.x.toFixed(1), +(-q.y).toFixed(1)] });
+});
+
+// ------------------------------------------------------- Kamerabild-Overlay
+function contentRect() {
+  const W = window.innerWidth, H = window.innerHeight, vw = video.videoWidth || 16, vh = video.videoHeight || 9;
+  const s = Math.min(W / vw, H / vh), dw = vw * s, dh = vh * s;
+  return { W, H, ox: (W - dw) / 2, oy: (H - dh) / 2, dw, dh, s, vw, vh };
+}
+
+let editPts = null, activePt = 0, dragging = false;
+
+function drawOverlay() {
+  const dpr = window.devicePixelRatio || 1, r = contentRect();
+  if (overlay.width !== Math.round(r.W * dpr) || overlay.height !== Math.round(r.H * dpr)) {
+    overlay.width = Math.round(r.W * dpr); overlay.height = Math.round(r.H * dpr);
+  }
+  octx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  octx.clearRect(0, 0, r.W, r.H);
+  if (!document.body.classList.contains('showcam')) return;
+  const pts = editPts || (calib && calib.points);
+  const P = (n) => [r.ox + n[0] * r.dw, r.oy + n[1] * r.dh];
+  if (pts) {
+    const H = homography(calibBoardPoints(), pts.map(P));
+    if (H) {
+      octx.strokeStyle = 'rgba(90,255,150,.9)'; octx.lineWidth = 1.2;
+      for (const rr of [R.bullIn, R.bullOut, R.tripleIn, R.tripleOut, R.doubleIn, R.doubleOut]) {
+        octx.beginPath();
+        for (let a = 0; a <= 360; a += 4) { const [x, y] = applyH(H, rr * Math.cos(rad(a)), rr * Math.sin(rad(a))); a ? octx.lineTo(x, y) : octx.moveTo(x, y); }
+        octx.stroke();
+      }
+      octx.font = '600 13px -apple-system,system-ui'; octx.textAlign = 'center'; octx.textBaseline = 'middle'; octx.fillStyle = 'rgba(90,255,150,.95)';
+      for (let i = 0; i < 20; i++) {
+        const a = rad(99 - i * 18);
+        const [x1, y1] = applyH(H, R.bullOut * Math.cos(a), R.bullOut * Math.sin(a)), [x2, y2] = applyH(H, R.doubleOut * Math.cos(a), R.doubleOut * Math.sin(a));
+        octx.beginPath(); octx.moveTo(x1, y1); octx.lineTo(x2, y2); octx.stroke();
+        const c = rad(90 - i * 18), [tx, ty] = applyH(H, 186 * Math.cos(c), 186 * Math.sin(c));
+        octx.fillText(SEGMENTS[i], tx, ty);
+      }
+    }
+  }
+  if (det.last && Date.now() - det.last.t < 8000 && !editPts) {
+    const [tx, ty] = P(det.last.tip), [fx, fy] = P(det.last.far);
+    octx.strokeStyle = '#f3c14b'; octx.lineWidth = 3;
+    octx.beginPath(); octx.moveTo(tx, ty); octx.lineTo(fx, fy); octx.stroke();
+    octx.beginPath(); octx.arc(tx, ty, 9, 0, 7); octx.stroke();
+  }
+  if (editPts) editPts.forEach((p, i) => {
+    const [x, y] = P(p);
+    octx.strokeStyle = CALIB_COLORS[i]; octx.fillStyle = CALIB_COLORS[i] + '44'; octx.lineWidth = i === activePt ? 3.5 : 2;
+    octx.beginPath(); octx.arc(x, y, 13, 0, 7); octx.fill(); octx.stroke();
+    octx.lineWidth = 1; octx.beginPath(); octx.moveTo(x - 22, y); octx.lineTo(x + 22, y); octx.moveTo(x, y - 22); octx.lineTo(x, y + 22); octx.stroke();
+    octx.fillStyle = CALIB_COLORS[i]; octx.font = '700 15px -apple-system,system-ui'; octx.textAlign = 'left';
+    octx.fillText(CALIB_LABELS[i], x + 16, y - 18);
+  });
+}
+const rad = (d) => d * Math.PI / 180;
+window.addEventListener('resize', () => drawOverlay());
+
+// ------------------------------------------------------------- Kalibrieren
+function defaultPts() {
+  const r = contentRect(), rr = 0.34 * Math.min(r.vw, r.vh);
+  return CALIB_ANGLES.map(a => [(r.vw / 2 + rr * Math.cos(rad(a))) / r.vw, (r.vh / 2 - rr * Math.sin(rad(a))) / r.vh]);
+}
+
+function enterCalib() {
+  if (!camOn || (!NOCAM && !video.videoWidth)) { toast('Die Kamera dieses Geräts läuft nicht'); return; }
+  editPts = calib && calib.points ? calib.points.map(p => [...p]) : defaultPts();
+  activePt = 0;
+  document.body.classList.add('calibrating', 'showcam');
+  $('calib').classList.remove('hidden'); $('board').classList.add('hidden'); $('camScreen').classList.add('hidden');
+  renderCalPts(); drawOverlay();
+}
+
+function exitCalib() {
+  editPts = null; $('loupe').style.display = 'none';
+  document.body.classList.remove('calibrating');
+  $('calib').classList.add('hidden');
+  if (S.role === 'cam') $('camScreen').classList.remove('hidden');
+  else { $('board').classList.remove('hidden'); document.body.classList.remove('showcam'); $('camBtn').classList.remove('on'); }
+  drawOverlay(); render();
+}
+
+function renderCalPts() {
+  $('calPts').innerHTML = CALIB_LABELS.map((l, i) => `<button data-p="${i}" style="border-color:${CALIB_COLORS[i]};${i === activePt ? 'background:' + CALIB_COLORS[i] + ';color:#111' : ''}">${l}</button>`).join('');
+  $('calPts').querySelectorAll('button').forEach(b => b.onclick = () => { activePt = +b.dataset.p; renderCalPts(); drawOverlay(); });
+}
+
+function norm(e) { const r = contentRect(); return [(e.clientX - r.ox) / r.dw, (e.clientY - r.oy) / r.dh, r]; }
+overlay.addEventListener('pointerdown', (e) => {
+  if (!editPts) return;
+  const [nx, ny, r] = norm(e);
+  let best = 0, bd = 1e9;
+  editPts.forEach((p, i) => { const d = Math.hypot((p[0] - nx) * r.dw, (p[1] - ny) * r.dh); if (d < bd) { bd = d; best = i; } });
+  if (bd > 70) return;
+  activePt = best; dragging = true; overlay.setPointerCapture(e.pointerId); renderCalPts(); movePt(e);
+});
+overlay.addEventListener('pointermove', (e) => { if (dragging) movePt(e); });
+overlay.addEventListener('pointerup', () => { dragging = false; $('loupe').style.display = 'none'; });
+overlay.addEventListener('pointercancel', () => { dragging = false; $('loupe').style.display = 'none'; });
+
+function movePt(e) {
+  const [nx, ny] = norm(e);
+  editPts[activePt] = [Math.min(1, Math.max(0, nx)), Math.min(1, Math.max(0, ny))];
+  drawOverlay(); showLoupe(e.clientX, e.clientY);
+}
+
+function showLoupe(cx, cy) {
+  const l = $('loupe'), lc = l.getContext('2d'), r = contentRect(), size = 150, zoom = 4;
+  const p = editPts[activePt], vx = p[0] * r.vw, vy = p[1] * r.vh, src = size / (r.s * zoom);
+  lc.fillStyle = '#000'; lc.fillRect(0, 0, size, size);
+  try { lc.drawImage(video, vx - src / 2, vy - src / 2, src, src, 0, 0, size, size); } catch (err) { /* noch kein Bild */ }
+  lc.strokeStyle = CALIB_COLORS[activePt]; lc.lineWidth = 1;
+  lc.beginPath(); lc.moveTo(size / 2, 0); lc.lineTo(size / 2, size); lc.moveTo(0, size / 2); lc.lineTo(size, size / 2); lc.stroke();
+  l.style.display = 'block';
+  l.style.left = Math.max(8, Math.min(window.innerWidth - size - 8, cx - size / 2)) + 'px';
+  l.style.top = (cy - size - 60 > 8 ? cy - size - 60 : cy + 60) + 'px';
+}
+
+$('calib').querySelectorAll('[data-n]').forEach(b => b.onclick = () => {
+  const [dx, dy] = b.dataset.n.split(',').map(Number), r = contentRect(), p = editPts[activePt];
+  editPts[activePt] = [p[0] + dx / r.vw, p[1] + dy / r.vh]; drawOverlay();
+});
+$('calReset').onclick = () => { editPts = defaultPts(); drawOverlay(); };
+$('calCancel').onclick = exitCalib;
+$('calSave').onclick = () => {
+  const r = contentRect();
+  calib = { points: editPts.map(p => [+p[0].toFixed(5), +p[1].toFixed(5)]), aspect: r.vw / r.vh };
+  LS.set('dc2_calib', calib); det.setCalibration(calib);
+  toast('Kalibrierung gespeichert'); exitCalib();
+};
+
+// ------------------------------------------------------------- Tastenfeld
+let kpIndex = null, kpMult = 1;
+for (let n = 1; n <= 20; n++) $('kpNums').insertAdjacentHTML('beforeend', `<button data-num="${n}">${n}</button>`);
+function openKeypad(index) {
+  kpIndex = index; setKpMult(1);
+  $('kpTitle').textContent = index == null ? 'Pfeil eintragen' : `Pfeil ${index + 1} korrigieren`;
+  $('kpDel').classList.toggle('hidden', index == null);
+  $('keypad').classList.remove('hidden'); $('scrim').classList.remove('hidden');
+}
+function closeSheets() { ['keypad', 'menu', 'scrim'].forEach(id => $(id).classList.add('hidden')); }
+function setKpMult(m) { kpMult = m; $('keypad').querySelectorAll('[data-m]').forEach(b => b.classList.toggle('on', +b.dataset.m === m)); }
+$('keypad').querySelectorAll('[data-m]').forEach(b => b.onclick = () => setKpMult(+b.dataset.m));
+function kpEnter(d) {
+  if (kpIndex == null) addDart(d, 'manuell');
+  else { game.editDart(kpIndex, d); changed(); }
+  closeSheets();
+}
+$('kpNums').onclick = (e) => { if (e.target.dataset.num) kpEnter(makeDart(+e.target.dataset.num, kpMult)); };
+$('keypad').querySelectorAll('[data-s]').forEach(b => b.onclick = () => {
+  const s = b.dataset.s;
+  if (s === 'del') { if (kpIndex != null) { game.removeDart(kpIndex); changed(); } closeSheets(); }
+  else kpEnter(s === '25' ? makeDart(25, 1) : s === '50' ? makeDart(25, 2) : makeDart(0, 0));
+});
+$('kpClose').onclick = closeSheets;
+$('scrim').onclick = closeSheets;
+
+// ------------------------------------------------------------- Menü
+let mStart = 501;
+function openMenu() {
+  const host = S.role !== 'cam';
+  $('mGame').classList.toggle('hidden', !host); $('mPlay').classList.toggle('hidden', !host);
+  $('mUseCamRow').classList.toggle('hidden', S.role !== 'host');
+  $('mNames').value = game.players.map(p => p.name).join('\n');
+  mStart = game.start; markStart();
+  $('mDout').checked = game.doubleOut; $('mDin').checked = game.doubleIn;
+  $('mAuto').checked = S.autoNext; $('mVoice').checked = S.voice; $('mVoiceEach').checked = S.voiceEach;
+  $('mUseCam').checked = S.useCam; $('mSens').value = 62 - S.sens; $('mSensVal').textContent = sensText(S.sens);
+  $('mRes').value = S.res;
+  $('mInfo').textContent = S.role === 'cam' ? `Verbunden mit Code ${S.joinCode} als „${S.name}“.` : S.role === 'host' ? `Kopplungscode: ${S.code}` : '';
+  $('menu').classList.remove('hidden'); $('scrim').classList.remove('hidden');
+}
+const sensText = (v) => v <= 22 ? 'hoch' : v >= 36 ? 'niedrig' : 'mittel';
+function markStart() { $('mStarts').querySelectorAll('button').forEach(b => b.classList.toggle('on', +b.dataset.st === mStart)); }
+$('mStarts').querySelectorAll('button').forEach(b => b.onclick = () => { mStart = +b.dataset.st; markStart(); });
+$('mStart').onclick = () => {
+  game.newGame($('mNames').value.split('\n'), mStart, $('mDout').checked, $('mDin').checked);
+  changed(); closeSheets(); say(game.player().name + ' beginnt');
+};
+$('mAuto').onchange = () => { S.autoNext = $('mAuto').checked; saveS(); };
+$('mVoice').onchange = () => { S.voice = $('mVoice').checked; saveS(); };
+$('mVoiceEach').onchange = () => { S.voiceEach = $('mVoiceEach').checked; saveS(); };
+$('mUseCam').onchange = async () => { S.useCam = $('mUseCam').checked; saveS(); if (S.useCam) await startCamera(); else stopCamera(); render(); };
+$('mSens').oninput = () => { S.sens = 62 - +$('mSens').value; det.cfg.diffT = S.sens; $('mSensVal').textContent = sensText(S.sens); saveS(); };
+$('mRes').onchange = () => { S.res = $('mRes').value; saveS(); if (camOn) startCamera(); };
+$('mDev').onchange = () => { S.dev = $('mDev').value; saveS(); if (camOn) startCamera(); };
+$('mRef').onclick = () => { det.reset(); toast('Leere Scheibe wird neu aufgenommen – nichts bewegen'); closeSheets(); };
+$('mClose').onclick = closeSheets;
+$('mRole').onclick = () => {
+  closeSheets(); if (link) { link.close(); link = null; } stopCamera();
+  document.body.classList.remove('showcam'); ['board', 'camScreen'].forEach(id => $(id).classList.add('hidden'));
+  showWelcome();
+};
+
+// ------------------------------------------------------------- Bedienung
+$('addBtn').onclick = () => openKeypad(null);
+$('undoBtn').onclick = () => { if (game.undo()) changed(); };
+$('nextBtn').onclick = () => nextTurn(false);
+$('menuBtn').onclick = openMenu; $('menuBtn2').onclick = openMenu;
+$('calBtn').onclick = () => { if (!localCamActive()) toast(S.role === 'host' ? 'Eigene Kamera ist aus (Menü → Kamera mitbenutzen). Gekoppelte Kameras kalibriert man auf dem jeweiligen Gerät.' : 'Kamera läuft nicht'); else enterCalib(); };
+$('calBtn2').onclick = enterCalib;
+$('camBtn').onclick = () => {
+  if (!localCamActive()) { toast('Dieses Gerät nutzt seine Kamera nicht'); return; }
+  const on = document.body.classList.toggle('showcam'); $('camBtn').classList.toggle('on', on);
+  $('camBtn').textContent = on ? 'Anzeige' : 'Kamerabild'; drawOverlay();
+};
+$('dimBtn').onclick = () => $('dim').classList.remove('hidden');
+$('dim').onclick = () => $('dim').classList.add('hidden');
+document.addEventListener('click', () => { if (camOn && video.paused && video.srcObject) video.play().catch(() => {}); });
+
+// ------------------------------------------------------------- Start
+let chosen = null;
+function showWelcome() {
+  $('welcome').classList.remove('hidden');
+  chosen = S.role;
+  $('joinCode').value = S.joinCode || ''; $('camName').value = S.name;
+  markRole();
+  if (!window.isSecureContext) $('secureNote').textContent = 'Achtung: Diese Seite ist nicht über HTTPS geöffnet, daher ist die Kamera gesperrt.';
+}
+function markRole() {
+  document.querySelectorAll('.role').forEach(b => b.classList.toggle('sel', b.dataset.role === chosen));
+  $('joinBox').classList.toggle('hidden', chosen !== 'cam');
+  const codeOk = /^\d{6}$/.test($('joinCode').value.trim());
+  $('goBtn').disabled = !chosen || (chosen === 'cam' && !codeOk);
+  $('goBtn').textContent = chosen === 'cam' ? 'Verbinden und Kamera starten' : chosen ? 'Starten' : 'Rolle wählen';
+}
+document.querySelectorAll('.role').forEach(b => b.onclick = () => { chosen = b.dataset.role; markRole(); });
+$('joinCode').oninput = () => { $('joinCode').value = $('joinCode').value.replace(/\D/g, '').slice(0, 6); markRole(); };
+$('goBtn').onclick = () => {
+  if (chosen === 'cam') { S.joinCode = $('joinCode').value.trim(); S.name = ($('camName').value.trim() || defaultName).slice(0, 16); }
+  startRole(chosen);
+};
+
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+showWelcome();
+
+// Test-Schnittstelle (für automatisierte Tests mit simulierten Bildern)
+window.DC = { det, feed, get game() { return game; }, fusion, startRole, remotes,
+  setCalib(c) { calib = c; LS.set('dc2_calib', c); det.setCalibration(c); } };
+}
+
+</script>
 </body>
 </html>
