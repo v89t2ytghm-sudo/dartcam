@@ -1,0 +1,109 @@
+# DartCam für iPhone und iPad
+
+DartCam ist eine Web-App. Sie läuft im Safari-Browser, lässt sich aber wie eine echte App
+auf den Home-Bildschirm legen. Kamera, Pfeilerkennung und Spielstand laufen komplett auf
+dem Gerät. Bilder werden nirgendwohin geschickt.
+
+## Was die App kann
+
+- **Alles auf einem Gerät**: Das iPhone (oder iPad) steht neben der Scheibe, filmt und
+  zeigt den Spielstand. Funktioniert auch offline.
+- **Anzeige + Kamera(s)**: Ein Gerät zeigt den Spielstand, eines oder zwei weitere Geräte
+  sind Kameras. Beispiele:
+  - iPad als Anzeige, iPhone als Kamera
+  - iPad als Anzeige mit eigener Kamera, dazu das iPhone als zweite Kamera.
+    Zwei Kameras sind deutlich genauer.
+- 301/501/701, Double-Out und Double-In, mehrere Spieler, Checkout-Vorschläge,
+  Durchschnitt, Rückgängig, Korrektur per Antippen, Sprachansage.
+
+## 1. Einmalig: die App ins Internet stellen (kostenlos, ca. 10 Minuten)
+
+Safari gibt die Kamera nur für Seiten mit **https://** frei. Am einfachsten geht das
+kostenlos mit **GitHub Pages**:
+
+1. Auf <https://github.com> ein kostenloses Konto anlegen.
+2. Oben rechts **+ → New repository**. Name z. B. `dartcam`, **Public** wählen,
+   dann **Create repository**.
+3. Auf der neuen Seite **„uploading an existing file“** anklicken. Den **Inhalt** dieses
+   Ordners hineinziehen: `index.html`, `manifest.webmanifest`, `sw.js`, die beiden
+   `icon-…png` und den Ordner `js`. Dann **Commit changes**.
+4. **Settings → Pages** öffnen. Unter „Build and deployment“ als Source
+   **Deploy from a branch** wählen, Branch **main** und **/(root)**, dann **Save**.
+5. Nach 1–2 Minuten steht oben die Adresse, z. B. `https://deinname.github.io/dartcam/`.
+
+Die Adresse ist öffentlich erreichbar, aber es sind nur die App-Dateien. Spielstände und
+Kamerabilder bleiben auf deinen Geräten.
+
+> Alternative mit dem Windows-PC: Diese App steckt auch im DartCam-PC-Paket. Wenn der
+> PC-Server läuft und das Zertifikat schon auf dem iPhone installiert ist, geht auch
+> `https://<PC-IP>:8443/static/app/index.html`. Die App läuft dann trotzdem komplett auf
+> dem iPhone, der PC liefert nur die Dateien aus.
+
+## 2. Auf iPhone und iPad installieren
+
+1. Die Adresse in **Safari** öffnen.
+2. **Teilen → Zum Home-Bildschirm**. Ab jetzt startet DartCam wie eine App, auch ohne
+   Internet, sofern es nur auf einem Gerät läuft.
+3. Beim ersten Start den Kamerazugriff erlauben.
+
+## 3. Aufstellen
+
+- Gerät **seitlich neben oder unter der Scheibe** fest montieren, nie in der Wurfbahn.
+  Etwa 30–50 cm vor der Scheibe, schräg auf die Scheibe gerichtet. Die ganze Scheibe
+  muss im Bild sein.
+- Mit zwei Kameras: in etwa 60–120° zueinander, z. B. eine links, eine unten.
+- Gleichmäßiges Licht ohne wandernde Schatten. Ein LED-Ring um die Scheibe hilft sehr.
+- Geräte ans Ladekabel hängen. Die App hält den Bildschirm wach. Auf Kamera-Geräten
+  kann man mit „Abdunkeln“ den Bildschirm schwarz schalten.
+- Nach dem Kalibrieren das Gerät nicht mehr bewegen oder drehen.
+
+## 4. Rollen und Koppeln
+
+Beim Start wählst du, was das Gerät macht:
+
+| Rolle | Wofür |
+|---|---|
+| **Alles auf diesem Gerät** | Ein Gerät, Kamera und Anzeige zusammen |
+| **Anzeige** | Zeigt den Spielstand und einen **6-stelligen Code**. Unter Menü → „Kamera dieses Geräts mitbenutzen“ arbeitet die eigene Kamera mit. |
+| **Kamera für eine Anzeige** | Code der Anzeige eingeben. Das Gerät erkennt Pfeile und schickt sie an die Anzeige. |
+
+Für das Koppeln brauchen die Geräte **Internet** (WLAN genügt). Dafür nutzt die App den
+kostenlosen Vermittlungsdienst von PeerJS. Danach laufen die Daten direkt zwischen den
+Geräten (WebRTC, verschlüsselt). Übertragen werden nur die erkannten Pfeilpositionen,
+keine Bilder. Der Code bleibt gespeichert, die Geräte verbinden sich beim nächsten
+Start wieder.
+
+## 5. Kalibrieren (auf jedem Kamera-Gerät)
+
+1. **Kalibrieren** tippen.
+2. Die vier farbigen Punkte auf die **äußere Kante des Doppelrings** ziehen, genau auf den
+   Draht zwischen **20|1**, **6|10**, **3|19** und **11|14**. Eine Lupe zeigt die Stelle
+   vergrößert. Mit den Pfeiltasten verschiebst du um je 1 Pixel.
+3. Das grüne Netz muss danach auf den Drähten der Scheibe liegen. Dann **Speichern**.
+4. Test: Mit **Kamerabild** siehst du den zuletzt erkannten Pfeil als gelbe Linie.
+
+## 6. Spielen
+
+- Würfe werden automatisch eingetragen und angesagt.
+- Nach drei Pfeilen die Pfeile ziehen. Die App erkennt die Hand und wechselt zum nächsten
+  Spieler. Alternativ **Weiter** tippen.
+- **Falsch erkannt?** Auf den Pfeil-Kasten tippen und das richtige Feld wählen.
+  **Pfeil eintragen** trägt einen fehlenden Pfeil nach, z. B. einen außerhalb der Scheibe.
+- Auf dem iPad kann man auch direkt auf die gezeichnete Scheibe tippen.
+- **Menü**: neues Spiel, Ansage, Empfindlichkeit, Auflösung, „Leere Scheibe neu aufnehmen“.
+
+## Ehrliche Einschätzung
+
+In der Simulation lagen mit **zwei Kameras** etwa 13 von 15 Pfeilen richtig, mit **einer
+Kamera** etwa 12 von 15. Die Fehler betrafen vor allem Pfeile knapp am Draht. Mit einer
+Kamera wird es ungenauer, wenn die Spitze verdeckt ist. Echte Bedingungen wie Licht,
+Schatten und Kalibrierung entscheiden über die Qualität. Rechne anfangs mit Korrekturen
+und optimiere dann den Aufbau.
+
+| Problem | Lösung |
+|---|---|
+| Kamera startet nicht | Adresse muss mit `https://` beginnen. In iOS unter Einstellungen → Safari → Kamera „Erlauben“. |
+| Pfeile werden nicht erkannt | Kalibrierung prüfen, Empfindlichkeit im Menü erhöhen, mehr Licht. |
+| Falsche oder doppelte Erkennung | Gerät wackelt oder Licht flackert. Empfindlichkeit senken, Halterung stabilisieren. |
+| Koppeln klappt nicht | Beide Geräte online? Code richtig? Auf der Anzeige steht der Verbindungsstatus. Manche Firmen- oder Gäste-WLANs blockieren direkte Verbindungen. |
+| „Ausrichtung passt nicht“ | Gerät wurde gedreht. Zurückdrehen oder neu kalibrieren. |
