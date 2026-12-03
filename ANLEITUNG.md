@@ -13,8 +13,9 @@ dem Gerät. Bilder werden nirgendwohin geschickt.
   - iPad als Anzeige, iPhone als Kamera
   - iPad als Anzeige mit eigener Kamera, dazu das iPhone als zweite Kamera.
     Zwei Kameras sind deutlich genauer.
-- 301/501/701, Double-Out und Double-In, mehrere Spieler, Checkout-Vorschläge,
-  Durchschnitt, Rückgängig, Korrektur per Antippen, Sprachansage.
+- Spiele: **X01** (301/501/701, Double-In/-Out, Checkout-Vorschläge), **Cricket**,
+  **Around the Clock** und **Elimination**. Mehrere Spieler, Rückgängig, Korrektur per
+  Antippen, Sprachansage.
 
 ## 1. Einmalig: die App ins Internet stellen (kostenlos, ca. 10 Minuten)
 
@@ -87,13 +88,31 @@ Start wieder.
 
 ## 6. Spielen
 
+- **Neu** (oben rechts) startet ein Spiel: Spielart wählen, Regeln einstellen, Spieler
+  hinzufügen oder entfernen.
+  - **X01**: von 301/501/701 auf genau 0.
+  - **Cricket**: 15 bis 20 und Bull mit je drei Treffern schließen (Double = 2, Triple = 3).
+    Weitere Treffer geben Punkte, solange ein Gegner die Zahl noch offen hat.
+  - **Around the Clock**: 1 bis 20 der Reihe nach, zum Schluss Bull. Auf Wunsch springen
+    Double und Triple zwei bzw. drei Zahlen weiter.
+  - **Elimination**: alle starten bei 0 und zählen hoch bis genau 301 (oder 501). Wer mit
+    seiner Aufnahme den Stand eines Gegners trifft, schickt ihn zurück auf 0.
 - Würfe werden automatisch eingetragen und angesagt.
 - Nach drei Pfeilen die Pfeile ziehen. Die App erkennt die Hand und wechselt zum nächsten
   Spieler. Alternativ **Weiter** tippen.
 - **Falsch erkannt?** Auf den Pfeil-Kasten tippen und das richtige Feld wählen.
-  **Pfeil eintragen** trägt einen fehlenden Pfeil nach, z. B. einen außerhalb der Scheibe.
+  **Eintragen** trägt einen fehlenden Pfeil nach, z. B. einen außerhalb der Scheibe.
 - Auf dem iPad kann man auch direkt auf die gezeichnete Scheibe tippen.
-- **Menü**: neues Spiel, Ansage, Empfindlichkeit, Auflösung, „Leere Scheibe neu aufnehmen“.
+- **Einstellungen** (Zahnrad): Ansage, Empfindlichkeit, Auflösung, „Leere Scheibe neu aufnehmen“.
+
+## Tipps für gute Erkennung
+
+- Kamera eher **seitlich** als steil von unten: Je flacher der Blickwinkel, desto
+  ungenauer wird es am oberen Rand der Scheibe.
+- Die Scheibe sollte möglichst groß im Bild sein. Ausgewertet wird nur der Bereich um
+  die Scheibe, mit **1080p** (Standard) also mehr Pixel pro Feld.
+- Schatten der Pfeile werden herausgefiltert, und Helligkeitsschwankungen der Kamera
+  werden ausgeglichen. Gleichmäßiges Licht hilft trotzdem am meisten.
 
 ## Ehrliche Einschätzung
 
