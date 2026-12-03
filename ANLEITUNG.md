@@ -58,21 +58,38 @@ Kamerabilder bleiben auf deinen Geräten.
   kann man mit „Abdunkeln“ den Bildschirm schwarz schalten.
 - Nach dem Kalibrieren das Gerät nicht mehr bewegen oder drehen.
 
-## 4. Rollen und Koppeln
+## 4. Mehrere Kameras koppeln
 
-Beim Start wählst du, was das Gerät macht:
+Mit zwei oder drei Kameras aus verschiedenen Richtungen wird die Erkennung deutlich
+genauer: Jede Kamera sieht die Pfeilachse, und die Spitze liegt im Schnittpunkt. Sieht eine
+Kamera Unsinn (z. B. weil ein anderer Pfeil die Spitze verdeckt), wird sie ab drei Kameras
+automatisch überstimmt.
 
-| Rolle | Wofür |
-|---|---|
-| **Alles auf diesem Gerät** | Ein Gerät, Kamera und Anzeige zusammen |
-| **Anzeige** | Zeigt den Spielstand und einen **6-stelligen Code**. Unter Menü → „Kamera dieses Geräts mitbenutzen“ arbeitet die eigene Kamera mit. |
-| **Kamera für eine Anzeige** | Code der Anzeige eingeben. Das Gerät erkennt Pfeile und schickt sie an die Anzeige. |
+1. Auf dem Gerät mit der Anzeige: **Einstellungen → Weitere Kameras koppeln** (oder beim
+   Start „Anzeige“ wählen). Es erscheint ein 6-stelliger Code mit QR-Code.
+2. Auf dem zweiten iPhone den QR-Code mit der normalen Kamera-App scannen. DartCam öffnet
+   sich schon mit dem Code. Einen Namen vergeben (z. B. „Links“) und **Verbinden** tippen.
+   Alternativ DartCam öffnen, „Kamera für eine Anzeige“ wählen und den Code eintippen.
+3. Jede Kamera auf ihrem eigenen Gerät **kalibrieren**.
+4. Oben auf der Anzeige zeigt je ein Punkt, welche Kameras bereit sind.
 
 Für das Koppeln brauchen die Geräte **Internet** (WLAN genügt). Dafür nutzt die App den
 kostenlosen Vermittlungsdienst von PeerJS. Danach laufen die Daten direkt zwischen den
 Geräten (WebRTC, verschlüsselt). Übertragen werden nur die erkannten Pfeilpositionen,
 keine Bilder. Der Code bleibt gespeichert, die Geräte verbinden sich beim nächsten
 Start wieder.
+
+Aufstellung: Kameras etwa 60–120° zueinander, z. B. eine links und eine rechts neben der
+Scheibe, eine dritte darunter.
+
+## Lernen aus Korrekturen
+
+Tippst du einen falsch erkannten Pfeil an und wählst das richtige Feld, merkt sich die App
+für jede beteiligte Kamera, in welche Richtung und wie weit sie danebenlag. Liegt eine
+Kamera ab drei Korrekturen immer ähnlich daneben (typisch bei leicht verschobener
+Kalibrierung), wird das automatisch ausgeglichen. Kameras, die oft falsch liegen, zählen
+beim Zusammenführen weniger. Unter **Einstellungen → Gelernt aus Korrekturen** siehst du
+den Stand und kannst ihn zurücksetzen – das solltest du nach einem neuen Kalibrieren tun.
 
 ## 5. Kalibrieren (auf jedem Kamera-Gerät)
 

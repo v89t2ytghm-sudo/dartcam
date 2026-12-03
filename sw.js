@@ -1,5 +1,5 @@
 // Offline-Cache: App-Dateien werden gespeichert, damit DartCam auch ohne Internet startet.
-const CACHE = 'dartcam-v4';
+const CACHE = 'dartcam-v5';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-512.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));

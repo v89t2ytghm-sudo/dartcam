@@ -149,7 +149,14 @@ main.grid{flex:1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15f
 #svgBoard .glow{fill:none;stroke:var(--yellow);stroke-width:4}
 .hostcode{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:12px calc(var(--safe-r) + 16px) 0 calc(var(--safe-l) + 16px);padding:12px 16px}
 .hostcode b{font-family:var(--rounded);font-size:28px;letter-spacing:4px;font-variant-numeric:tabular-nums}
-.hostcode .sub{font-size:13px;color:var(--label2)}
+.hostcode .sub{font-size:13px;color:var(--label2);display:block}
+.hostcode .hc{flex:1;min-width:180px}
+.hostcode #qr{width:116px;height:116px;background:#fff;border-radius:12px;padding:6px;flex:none}
+.hostcode #qr svg{width:100%;height:100%;display:block}
+.hostcode #qr:empty{display:none}
+.hostcode.mini #qr,.hostcode.mini .hcl{display:none}
+.hostcode.mini{padding:8px 16px}
+.hostcode.mini b{font-size:20px}
 @media (max-width:900px) and (orientation:portrait){
   main.grid{grid-template-columns:minmax(0,1fr)}
   .dartboard{display:none}
@@ -340,7 +347,14 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:28px;heigh
   </header>
   <div id="pills" class="statusrow"></div>
   <div id="hostCode" class="card hostcode hidden">
-    <span class="sub">Kameras koppeln mit Code</span><b id="codeTxt">––––––</b><span class="sub" id="linkState"></span>
+    <div id="qr" aria-label="QR-Code zum Koppeln"></div>
+    <div class="hc">
+      <span class="sub">Weitere Kamera koppeln</span>
+      <b id="codeTxt" class="num">––––––</b>
+      <span class="sub hcl">QR-Code mit der Kamera des anderen iPhones scannen – oder dort „Kamera für eine Anzeige“ wählen und den Code eingeben.</span>
+      <span class="sub" id="linkState"></span>
+    </div>
+    <button class="link" id="hcToggle">Ausblenden</button>
   </div>
   <main class="grid">
     <div id="players" class="players"></div>
@@ -456,9 +470,15 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:28px;heigh
       </div>
       <p class="gfoot" style="margin-top:6px">1080p ist genauer. Ausgewertet wird nur der Bereich um die Scheibe.</p>
     </div>
+    <div id="mLearnBox">
+      <p class="gtitle" style="margin-bottom:6px">Gelernt aus Korrekturen</p>
+      <div class="group" id="mLearn"></div>
+      <p class="gfoot" style="margin-top:6px">Tippst du einen falsch erkannten Pfeil an und korrigierst ihn, merkt sich die App, wie weit jede Kamera danebenlag. Ein gleichbleibender Versatz wird ab drei Korrekturen ausgeglichen, und unzuverlässige Kameras zählen beim Zusammenführen weniger.</p>
+    </div>
     <div>
       <p class="gtitle" style="margin-bottom:6px">Gerät</p>
       <div class="group">
+        <button class="cell action" id="mPair">Weitere Kameras koppeln</button>
         <button class="cell action" id="mRole">Rolle wechseln</button>
       </div>
       <p class="gfoot" style="margin-top:6px" id="mInfo"></p>
@@ -837,15 +857,52 @@ function detectBoard(img) {
 }
 const rad2 = (d) => d * Math.PI / 180;
 
+// Mehrere Kameras zusammenführen. Jede Kamera liefert die Spitze und die Pfeilachse, auf die
+// Scheibenebene umgerechnet. Die echte Spitze liegt auf jeder dieser Achsen; mit zwei oder mehr
+// Kameras aus verschiedenen Richtungen ist ihr Schnittpunkt viel genauer als jede einzelne Spitze.
 function combineDarts(events) {
   if (events.length === 1) return { pos: events[0].tip, method: '1 Kamera' };
-  const [e1, e2] = [...events].sort((a, b) => b.length - a.length);
   const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
-  const [inter, angle] = lineIntersection(e1.tip, e1.far, e2.tip, e2.far);
-  if (inter && angle >= 20 && dist(inter, e1.tip) < 35 && dist(inter, e2.tip) < 35)
-    return { pos: inter, method: 'Schnittpunkt' };
+  const solve = (evs) => {
+    // min Σ wᵢ·(Abstand zur Achse i)² + λ·Σ |p − Spitzeᵢ|²  (λ klein: nur gegen fast parallele Achsen)
+    let a11 = 0, a12 = 0, a22 = 0, b1 = 0, b2 = 0;
+    const lam = 0.04;
+    for (const e of evs) {
+      let dx = e.far[0] - e.tip[0], dy = e.far[1] - e.tip[1];
+      const L = Math.hypot(dx, dy);
+      if (L > 4) {
+        dx /= L; dy /= L;
+        const nx = -dy, ny = dx, c = nx * e.tip[0] + ny * e.tip[1], w = Math.min(1, L / 25) * (e.rel ?? 1);
+        a11 += w * nx * nx; a12 += w * nx * ny; a22 += w * ny * ny; b1 += w * nx * c; b2 += w * ny * c;
+      }
+      a11 += lam; a22 += lam; b1 += lam * e.tip[0]; b2 += lam * e.tip[1];
+    }
+    const det = a11 * a22 - a12 * a12;
+    if (Math.abs(det) < 1e-9) return null;
+    return [(b1 * a22 - b2 * a12) / det, (a11 * b2 - a12 * b1) / det];
+  };
+  // größter Winkel zwischen den Achsen: nur dann lohnt der Schnittpunkt
+  const dirs = events.map(e => Math.atan2(e.far[1] - e.tip[1], e.far[0] - e.tip[0]));
+  let maxAng = 0;
+  for (let i = 0; i < dirs.length; i++) for (let j = i + 1; j < dirs.length; j++) {
+    let d = Math.abs(dirs[i] - dirs[j]) % Math.PI; d = Math.min(d, Math.PI - d); maxAng = Math.max(maxAng, d * 180 / Math.PI);
+  }
+  let evs = events.slice(), p = solve(evs);
+  // Ausreißer (Kamera hat einen anderen Pfeil oder Unsinn gesehen) entfernen
+  while (p && evs.length > 2) {
+    let worst = -1, wd = 0;
+    evs.forEach((e, i) => { const d = dist(p, e.tip); if (d > wd) { wd = d; worst = i; } });
+    if (wd < 30) break;
+    evs.splice(worst, 1); p = solve(evs);
+  }
+  const n = evs.length;
+  if (p && maxAng >= 15 && evs.every(e => dist(p, e.tip) < 35)) return { pos: p, method: `${n} Kameras` };
+  // Achsen fast parallel oder unstimmig: Spitzen mitteln, ohne Ausreißer
+  // gelernte Zuverlässigkeit und sichtbare Pfeillänge entscheiden, welcher Kamera man glaubt
+  const [e1, e2] = [...evs].sort((a, b) => b.length * (b.rel ?? 1) - a.length * (a.rel ?? 1));
   if (dist(e1.tip, e2.tip) > 40) return { pos: e1.tip, method: 'beste Kamera' };
-  return { pos: [(e1.tip[0] + e2.tip[0]) / 2, (e1.tip[1] + e2.tip[1]) / 2], method: 'Mittelwert' };
+  const m = [evs.reduce((s, e) => s + e.tip[0], 0) / n, evs.reduce((s, e) => s + e.tip[1], 0) / n];
+  return { pos: m, method: 'Mittelwert' };
 }
 
 </script>
@@ -1015,13 +1072,45 @@ class Detector {
     comps.forEach((c, i) => { if (c.inRoi >= this.dartMin() / 2 && (best < 0 || c.n > comps[best].n)) best = i; });
     if (best < 0) return [];
     if (this.isRemoval(mRoi)) { this.setRef(gray); this.status = 'Pfeil entfernt'; return []; }
-    const pts = this.mergeCollinear(comps, best);
+    this._ids = new Set([best]);
+    const pts = this.mergeCorridor(comps, this.mergeCollinear(comps, best));
     const { tip, far, length } = this.estimateTip(pts);
     this.setRef(gray);
     const [tb, fb] = [applyH(this.H, tip[0], tip[1]), applyH(this.H, far[0], far[1])];
     this.last = { tip: [tip[0] / this.w, tip[1] / this.h], far: [far[0] / this.w, far[1] / this.h], t: Date.now() };
     this.status = 'Pfeil erkannt';
     return [{ type: 'dart', tip: tb, far: fb, length, area: pts.length / 2 }];
+  }
+
+  // Weitere Bruchstücke, die genau in Verlängerung der Pfeilachse liegen (z. B. der Schaft hinter
+  // einem schwarzen Feld, wenn nur der Flight gefunden wurde)
+  mergeCorridor(comps, pts) {
+    const N = pts.length / 2;
+    if (N < 6) return pts;
+    let mx = 0, my = 0;
+    for (let i = 0; i < N; i++) { mx += pts[2 * i]; my += pts[2 * i + 1]; }
+    mx /= N; my /= N;
+    let sxx = 0, syy = 0, sxy = 0;
+    for (let i = 0; i < N; i++) { const x = pts[2 * i] - mx, y = pts[2 * i + 1] - my; sxx += x * x; syy += y * y; sxy += x * y; }
+    const ang = 0.5 * Math.atan2(2 * sxy, sxx - syy), vx = Math.cos(ang), vy = Math.sin(ang);
+    let tLo = 1e9, tHi = -1e9;
+    for (let i = 0; i < N; i++) { const t = (pts[2 * i] - mx) * vx + (pts[2 * i + 1] - my) * vy; if (t < tLo) tLo = t; if (t > tHi) tHi = t; }
+    const len = Math.max(10, tHi - tLo), parts = [pts];
+    comps.forEach((c, i) => {
+      if (this._ids.has(i) || c.n < 6) return;
+      let inside = 0, k = 0;
+      const stp = Math.max(1, Math.floor(c.n / 200));
+      for (let j = 0; j < c.n; j += stp) {
+        const x = c.pts[2 * j] - mx, y = c.pts[2 * j + 1] - my, t = x * vx + y * vy, s = Math.abs(-x * vy + y * vx);
+        k++;
+        if (t > tLo - 1.2 * len && t < tHi + 1.2 * len && s < Math.max(4, 0.07 * Math.abs(t) + 3)) inside++;
+      }
+      if (inside >= 0.7 * k) { parts.push(c.pts); this._ids.add(i); }
+    });
+    if (parts.length === 1) return pts;
+    const total = parts.reduce((q, p) => q + p.length, 0), out = new Float32Array(total);
+    let o = 0; for (const p of parts) { out.set(p, o); o += p.length; }
+    return out;
   }
 
   // Bruchstücke eines Pfeils (z. B. schwarzer Schaft auf schwarzem Feld) zusammenführen
@@ -1041,7 +1130,7 @@ class Detector {
       if (i === best || c.n < 8) return;
       const ox = c.sx / c.n - cx, oy = c.sy / c.n - cy, d = Math.hypot(ox, oy);
       if (d < 1e-6 || d > maxD) return;
-      if (Math.abs(ox * dx + oy * dy) / d >= cosTol) parts.push(c.pts);
+      if (Math.abs(ox * dx + oy * dy) / d >= cosTol) { parts.push(c.pts); this._ids.add(i); }
     });
     if (parts.length === 1) return seed.pts;
     const total = parts.reduce((s, p) => s + p.length, 0), out = new Float32Array(total);
@@ -1072,15 +1161,24 @@ class Detector {
       const xi = Math.round(x), yi = Math.round(y);
       if (xi < 0 || yi < 0 || xi >= w || yi >= h) return 0;
       const i = yi * w + xi;
-      return Math.max(Math.abs(r[i] - R0[i] * gr), Math.abs(g[i] - G0[i] * gg), Math.abs(b[i] - B0[i] * gb));
+      const r0 = R0[i] * gr, g0 = G0[i] * gg, b0 = B0[i] * gb;
+      if (this.isShadow(r[i], g[i], b[i], r0, g0, b0)) return 0;
+      return Math.max(Math.abs(r[i] - r0), Math.abs(g[i] - g0), Math.abs(b[i] - b0));
     };
-    const maxExt = Math.max(6, 0.3 * length), step = 0.5;
-    let lastHit = 0, gap = 0;
+    // Schwarzer Schaft auf schwarzem Feld ist unsichtbar: Lücken bis 40 % der Pfeillänge überbrücken,
+    // aber nur, wenn danach wieder ein zusammenhängendes Stück kommt.
+    const maxExt = Math.max(6, 0.8 * length), maxGap = Math.max(2, 0.25 * length), step = 0.5;
+    let lastHit = 0, gap = 0, run = 0, bigGap = false;
     for (let t = step; t <= maxExt; t += step) {
       const x = tip[0] + dir[0] * t, y = tip[1] + dir[1] * t;
       let d = 0;
       for (const o of [-1, -0.5, 0, 0.5, 1]) d = Math.max(d, diffAt(x + nx * o, y + ny * o));
-      if (d > T) { lastHit = t; gap = 0; } else if ((gap += step) > 2) break;
+      if (d > T) {
+        run++;
+        if (gap > 2) bigGap = true;
+        gap = 0;
+        if (!bigGap || run >= 8) { lastHit = t; if (run >= 8) bigGap = false; }
+      } else { run = 0; if ((gap += step) > maxGap) break; }
     }
     return [tip[0] + dir[0] * lastHit, tip[1] + dir[1] * lastHit];
   }
@@ -1782,11 +1880,69 @@ const fusion = {
     this.cancel();
     const evs = this.pending; this.pending = [];
     if (!evs.length) return;
-    const r = combineDarts(evs);
+    // Gelernte Korrektur je Kamera anwenden, dann zusammenführen
+    const adj = evs.map(e => { const k = camKey(e.cam), b = learn.bias(k); return { ...e, key: k, rel: learn.rel(k), tip: [e.tip[0] + b[0], e.tip[1] + b[1]], far: [e.far[0] + b[0], e.far[1] + b[1]] }; });
+    const r = combineDarts(adj);
     const d = scorePoint(r.pos[0], r.pos[1]);
-    addDart(d, 'Kamera', { pos: [+r.pos[0].toFixed(1), +r.pos[1].toFixed(1)], method: r.method });
+    const cams = adj.map(e => ({ k: e.key, tip: [+e.tip[0].toFixed(1), +e.tip[1].toFixed(1)] }));
+    addDart(d, 'Kamera', { pos: [+r.pos[0].toFixed(1), +r.pos[1].toFixed(1)], method: r.method, cams });
   }
 };
+
+const camKey = (cam) => cam === 'local' ? 'Dieses Gerät' : ((remotes.get(cam) || {}).name || 'Kamera');
+
+// ------------------------------------------------------------- Lernen aus Korrekturen
+// Korrigierst du einen erkannten Pfeil, merkt sich die App für jede beteiligte Kamera, wie weit
+// sie danebenlag (Richtung und Abstand bis ins richtige Feld) und wie oft sie richtig war.
+// Ein gleichbleibender Versatz wird danach automatisch ausgeglichen, unzuverlässige Kameras zählen weniger.
+const learn = {
+  data: LS.get('dc2_learn', {}),
+  save() { LS.set('dc2_learn', this.data); },
+  cam(k) { return this.data[k] || (this.data[k] = { n: 0, ok: 0, off: [] }); },
+  bias(k) {
+    const c = this.data[k];
+    if (!c || c.off.length < 3) return [0, 0];
+    const med = (a) => { const b = [...a].sort((x, y) => x - y); return b[b.length >> 1]; };
+    const mx = med(c.off.map(o => o[0])), my = med(c.off.map(o => o[1])), m = Math.hypot(mx, my);
+    // nur übernehmen, wenn die Korrekturen in dieselbe Richtung zeigen
+    const agree = c.off.filter(o => o[0] * mx + o[1] * my > 0).length / c.off.length;
+    if (m < 1 || agree < 0.6) return [0, 0];
+    const f = Math.min(1, 15 / m) * 0.8;
+    return [mx * f, my * f];
+  },
+  rel(k) { const c = this.data[k]; return c ? (c.ok + 2) / (c.n + 2) : 1; },
+  // Pfeil d (mit Kameradaten) wurde zu nd korrigiert
+  record(d, nd) {
+    if (!d || !d.cams || !d.cams.length) return;
+    for (const c of d.cams) {
+      const e = this.cam(c.k), b = this.bias(c.k), raw = [c.tip[0] - b[0], c.tip[1] - b[1]];
+      e.n++;
+      if (scorePoint(c.tip[0], c.tip[1]).label === nd.label) { e.ok++; continue; }
+      const q = nearestInField(raw, nd);
+      if (q && Math.hypot(q[0] - raw[0], q[1] - raw[1]) < 40) { e.off.push([+(q[0] - raw[0]).toFixed(1), +(q[1] - raw[1]).toFixed(1)]); if (e.off.length > 25) e.off.shift(); }
+    }
+    this.save();
+  },
+  reset() { this.data = {}; this.save(); }
+};
+
+// Nächster Punkt im Feld des Pfeils nd (mit kleinem Sicherheitsabstand zum Draht)
+function nearestInField(p, nd) {
+  const r = Math.hypot(p[0], p[1]), a = Math.atan2(p[1], p[0]);
+  const at = (rr, aa) => [rr * Math.cos(aa), rr * Math.sin(aa)];
+  const clampR = (lo, hi) => Math.min(hi - 1.5, Math.max(lo + 1.5, r));
+  if (nd.seg === 0) return r > 172 ? p : at(173, a);
+  if (nd.seg === 25) return nd.mult === 2 ? (r < 4.5 ? p : at(4.5, a)) : at(clampR(R.bullIn, R.bullOut), a);
+  const i = SEGMENTS.indexOf(nd.seg), mid = (90 - i * 18) * Math.PI / 180, half = 7.5 * Math.PI / 180;
+  let da = Math.atan2(Math.sin(a - mid), Math.cos(a - mid));
+  da = Math.max(-half, Math.min(half, da));
+  const ang = mid + da;
+  let rr;
+  if (nd.mult === 3) rr = clampR(R.tripleIn, R.tripleOut);
+  else if (nd.mult === 2) rr = clampR(R.doubleIn, R.doubleOut);
+  else { const a1 = clampR(R.bullOut, R.tripleIn), a2 = clampR(R.tripleOut, R.doubleIn); rr = Math.abs(a1 - r) < Math.abs(a2 - r) ? a1 : a2; }
+  return at(rr, ang);
+}
 
 let flashIndex = -1;
 function addDart(d, source, extra) {
@@ -1851,7 +2007,7 @@ async function startRole(role) {
     document.body.classList.remove('showcam');
     if (role === 'host') {
       if (!S.code) { S.code = String(Math.floor(100000 + Math.random() * 900000)); saveS(); }
-      $('hostCode').classList.remove('hidden'); $('codeTxt').textContent = S.code;
+      showHostCode();
       link = new HostLink(S.code, {
         status: (txt) => { $('linkState').textContent = txt; },
         peers: () => render(),
@@ -1881,6 +2037,19 @@ function onRemote(id, m) {
   if (link) link.broadcast(stateMsg());
 }
 
+// Kopplungs-Karte mit QR-Code (Link öffnet die App direkt als Kamera mit diesem Code)
+const QR_URL = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js';
+function showHostCode() {
+  $('hostCode').classList.remove('hidden'); $('codeTxt').textContent = S.code;
+  $('hostCode').classList.toggle('mini', !!S.hcMini);
+  $('hcToggle').textContent = S.hcMini ? 'QR-Code' : 'Ausblenden';
+  if (S.hcMini || $('qr').dataset.code === S.code) return;
+  const url = location.origin + location.pathname + '?join=' + S.code;
+  const draw = () => { try { const q = qrcode(0, 'M'); q.addData(url); q.make(); $('qr').innerHTML = q.createSvgTag(4, 0); $('qr').dataset.code = S.code; } catch (e) { /* ohne QR */ } };
+  if (window.qrcode) draw();
+  else { const sc = document.createElement('script'); sc.src = QR_URL; sc.onload = draw; document.head.appendChild(sc); }
+}
+
 // Kamera meldet ihren Zustand jede Sekunde an die Anzeige
 setInterval(() => {
   if (S.role === 'cam' && link) {
@@ -1897,7 +2066,7 @@ function camPill(name, ready, txt, f) {
 
 function renderPills() {
   let h = '';
-  if (localCamActive()) h += camPill('Kamera', det.ready, det.status, fps);
+  if (localCamActive()) h += camPill('Dieses Gerät', det.ready, det.status, fps);
   const now = Date.now();
   for (const r of remotes.values()) h += camPill(r.name, r.ready && now - r.seen < 3500, now - r.seen < 3500 ? r.text : 'Offline', r.fps);
   if (!h) h = S.role === 'host' ? '<span class="chip warn"><i></i>Noch keine Kamera gekoppelt</span>' : '';
@@ -2191,7 +2360,7 @@ function setKpMult(m) { kpMult = m; $('kpMult').querySelectorAll('[data-m]').for
 $('kpMult').querySelectorAll('[data-m]').forEach(b => b.onclick = () => setKpMult(+b.dataset.m));
 function kpEnter(d) {
   if (kpIndex == null) addDart(d, 'manuell');
-  else { game.editDart(kpIndex, d); changed(); }
+  else { const old = game.visit[kpIndex]; if (old && old.source === 'Kamera' && old.label !== d.label) learn.record(old, d); game.editDart(kpIndex, d); changed(); }
   closeSheets();
 }
 $('kpNums').onclick = (e) => { if (e.target.dataset.num) kpEnter(makeDart(+e.target.dataset.num, kpMult)); };
@@ -2212,7 +2381,20 @@ function openMenu() {
   $('mUseCam').checked = S.useCam; $('mSens').value = 62 - S.sens; $('mSensVal').textContent = sensText(S.sens);
   $('mRes').value = S.res;
   $('mInfo').textContent = S.role === 'cam' ? `Verbunden mit Code ${S.joinCode} als „${S.name}“.` : S.role === 'host' ? `Kopplungscode: ${S.code}` : 'Kamera und Anzeige auf diesem Gerät.';
+  $('mPair').classList.toggle('hidden', S.role !== 'solo');
+  $('mLearnBox').classList.toggle('hidden', !host);
+  renderLearn();
   $('menu').classList.remove('hidden'); $('scrim').classList.remove('hidden');
+}
+function renderLearn() {
+  const ks = Object.keys(learn.data);
+  $('mLearn').innerHTML = (ks.length ? ks.map(k => {
+    const c = learn.data[k], b = learn.bias(k), m = Math.hypot(b[0], b[1]);
+    const txt = `${c.n} Korrektur${c.n === 1 ? '' : 'en'}` + (c.ok ? ` · ${c.ok}× lag diese Kamera selbst richtig` : '') + (m >= 1 ? ` · gleicht ${m.toFixed(0)} mm aus` : '');
+    return `<div class="cell"><span class="tx">${esc(k)}<span>${txt}</span></span></div>`;
+  }).join('') : '<div class="cell"><span class="tx" style="color:var(--label2)">Noch nichts gelernt</span></div>') +
+    (ks.length ? '<button class="cell danger" id="mLearnReset">Gelerntes zurücksetzen</button>' : '');
+  const b = $('mLearnReset'); if (b) b.onclick = () => { learn.reset(); renderLearn(); toast('Gelerntes zurückgesetzt'); };
 }
 const sensText = (v) => v <= 22 ? 'Hoch' : v >= 36 ? 'Niedrig' : 'Mittel';
 
@@ -2266,6 +2448,8 @@ $('mRes').onchange = () => { S.res = $('mRes').value; saveS(); if (camOn) startC
 $('mDev').onchange = () => { S.dev = $('mDev').value; saveS(); if (camOn) startCamera(); };
 $('mRef').onclick = () => { det.reset(); toast('Leere Scheibe wird neu aufgenommen – nichts bewegen'); closeSheets(); };
 $('mClose').onclick = closeSheets;
+$('mPair').onclick = () => { closeSheets(); S.useCam = true; saveS(); startRole('host'); toast('Andere Geräte können sich jetzt als Kamera koppeln'); };
+$('hcToggle').onclick = () => { S.hcMini = !S.hcMini; saveS(); showHostCode(); };
 $('mRole').onclick = () => {
   closeSheets(); if (link) { link.close(); link = null; } stopCamera();
   document.body.classList.remove('showcam'); ['board', 'camScreen'].forEach(id => $(id).classList.add('hidden'));
@@ -2292,6 +2476,12 @@ let chosen = null;
 function showWelcome() {
   $('welcome').classList.remove('hidden');
   chosen = S.role;
+  const join = (params.get('join') || '').replace(/\D/g, '');
+  if (/^\d{6}$/.test(join)) {
+    S.joinCode = join; chosen = 'cam';
+    if (S.name === defaultName || S.name === 'Dieses Gerät') S.name = defaultName + ' ' + (1 + Math.floor(Math.random() * 9));
+    history.replaceState(null, '', location.pathname);
+  }
   $('joinCode').value = S.joinCode || ''; $('camName').value = S.name;
   markRole();
   if (!window.isSecureContext) $('secureNote').textContent = 'Achtung: Diese Seite ist nicht über HTTPS geöffnet, daher ist die Kamera gesperrt.';
