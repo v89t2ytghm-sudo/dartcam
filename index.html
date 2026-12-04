@@ -7,483 +7,270 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="DartCam">
-<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
-<meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b100e">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-180.png">
 <title>DartCam</title>
 <style>
 /*
-VOICE: Ruhig und präzise wie eine Systemapp – die Zahl steht im Mittelpunkt, alles andere tritt zurück.
-IDEA: iOS-Anzeigetafel: Materialien, gruppierte Listen, große gerundete Ziffern.
-COLOUR and TYPE: iOS-Systemfarben (dunkel und hell), SF Pro / SF Rounded über die Systemschrift.
-LAYOUT: Navigationsleiste, Spielerkarten, Aufnahme, Scheibe; Einstellungen als Sheets.
+VOICE: Kneipen-Anzeigetafel bei Nacht: groß, klar, aus 2,37 m lesbar.
+IDEA: Die Kreidetafel neben dem Board, nur aus Licht.
+PICTURE: Die Restpunkte des Spielers am Zug als riesige Zahl, daneben die Scheibe mit den Treffern.
+COLOUR and TYPE: Fast-Schwarz, Board-Grün als Akzent, Board-Rot für Bust; Systemschrift, tabellarische Ziffern.
+LAYOUT: Spieler, Aufnahme und Scheibe als Spalten; auf dem Handy untereinander.
 */
-:root{
-  color-scheme:dark;
-  --bg:#000;--bg2:#1c1c1e;--bg3:#2c2c2e;--fill:rgba(118,118,128,.24);--fill2:rgba(118,118,128,.16);
-  --label:#fff;--label2:rgba(235,235,245,.6);--label3:rgba(235,235,245,.3);--sep:rgba(84,84,88,.6);
-  --tint:#0a84ff;--green:#30d158;--red:#ff453a;--orange:#ff9f0a;--yellow:#ffd60a;--teal:#64d2ff;--indigo:#5e5ce6;
-  --mat:rgba(30,30,30,.72);--matBorder:rgba(255,255,255,.08);--shadow:0 8px 40px rgba(0,0,0,.5);
-  --cardHi:rgba(10,132,255,.16);
-  --safe-t:env(safe-area-inset-top);--safe-b:env(safe-area-inset-bottom);--safe-l:env(safe-area-inset-left);--safe-r:env(safe-area-inset-right);
-  --rounded:ui-rounded,"SF Pro Rounded",-apple-system,system-ui,sans-serif;
-}
-@media (prefers-color-scheme:light){:root{
-  color-scheme:light;
-  --bg:#f2f2f7;--bg2:#fff;--bg3:#e5e5ea;--fill:rgba(120,120,128,.2);--fill2:rgba(120,120,128,.12);
-  --label:#000;--label2:rgba(60,60,67,.6);--label3:rgba(60,60,67,.3);--sep:rgba(60,60,67,.29);
-  --tint:#007aff;--green:#34c759;--red:#ff3b30;--orange:#ff9500;--yellow:#ffcc00;--teal:#5ac8fa;--indigo:#5856d6;
-  --mat:rgba(249,249,249,.78);--matBorder:rgba(0,0,0,.06);--shadow:0 8px 40px rgba(0,0,0,.15);--cardHi:rgba(0,122,255,.1);
-}}
+:root{color-scheme:dark;--bg:#0b100e;--panel:#141b18;--panel2:#1c2521;--line:#2a3631;--ink:#eef3ef;--mute:#8fa39a;--green:#22a559;--red:#e0463a;--cream:#f1e4c6;--gold:#f3c14b;--blue:#4aa3ff;
+--safe-t:env(safe-area-inset-top);--safe-b:env(safe-area-inset-bottom);--safe-l:env(safe-area-inset-left);--safe-r:env(safe-area-inset-right)}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;height:100%;background:var(--bg);color:var(--label);font:17px/1.35 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,"Segoe UI",Roboto,sans-serif;letter-spacing:-.2px;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-font-smoothing:antialiased}
-button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;touch-action:manipulation}
-input,select,textarea{font:inherit;color:var(--label);-webkit-user-select:text;user-select:text;font-size:17px}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none}
+button,input,select,textarea{font:inherit;color:var(--ink);background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:10px 14px;min-height:44px}
+input,textarea,select{-webkit-user-select:text;user-select:text;font-size:16px}
+button{cursor:pointer;touch-action:manipulation}
+button:active{transform:translateY(1px);filter:brightness(1.15)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+button.primary{background:var(--green);border-color:var(--green);color:#04170b;font-weight:700}
+button.on{background:var(--blue);border-color:var(--blue);color:#fff}
+button.ghost{background:transparent}
+button:disabled{opacity:.35}
 .hidden{display:none!important}
-.ic{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none}
-.num{font-family:var(--rounded);font-variant-numeric:tabular-nums;font-weight:700;letter-spacing:-.5px}
+.mute{color:var(--mute)}
+.fine{font-size:13px;color:var(--mute)}
 
-/* Knöpfe */
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:50px;padding:0 18px;border-radius:14px;font-weight:600;font-size:17px;background:var(--fill);color:var(--tint);transition:transform .12s,opacity .12s,background .2s}
-.btn:active{transform:scale(.97);opacity:.8}
-.btn.tint{background:var(--tint);color:#fff}
-.btn.green{background:var(--green);color:#fff}
-.btn.plain{background:none}
-.btn:disabled{opacity:.35;pointer-events:none}
-.link{color:var(--tint);font-size:17px;padding:8px 4px;min-height:44px}
-.link.bold{font-weight:600}
-.link:active{opacity:.5}
-.icbtn{width:38px;height:38px;border-radius:19px;display:inline-flex;align-items:center;justify-content:center;color:var(--tint);background:var(--fill2)}
-.icbtn:active{opacity:.5}
-.icbtn.on{background:var(--tint);color:#fff}
-
-/* Kamerabild */
 #video{position:fixed;inset:0;width:100%;height:100%;object-fit:contain;background:#000;opacity:.001;pointer-events:none;z-index:0}
 #overlay{position:fixed;inset:0;width:100%;height:100%;z-index:1;pointer-events:none}
 body.showcam #video{opacity:1}
 body.calibrating #overlay{pointer-events:auto;touch-action:none}
-body.calibrating #video,body.calibrating #overlay{height:calc(100% - var(--calh,0px))}
 
-.screen{position:fixed;inset:0;z-index:2;display:flex;flex-direction:column;overflow:auto;-webkit-overflow-scrolling:touch}
-body.showcam #board main,body.showcam #board .hostcode,body.showcam #board .statusrow{visibility:hidden}
-body.showcam #board{background:transparent}
+.screen{position:fixed;inset:0;z-index:2;display:flex;flex-direction:column;padding:calc(var(--safe-t) + 8px) calc(var(--safe-r) + 12px) calc(var(--safe-b) + 10px) calc(var(--safe-l) + 12px);overflow:auto}
+body.showcam #board .grid,body.showcam #board .hostcode{visibility:hidden}
 
-/* Navigationsleiste mit Material */
-.navbar{position:sticky;top:0;z-index:3;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;
-  padding:calc(var(--safe-t) + 6px) calc(var(--safe-r) + 14px) 8px calc(var(--safe-l) + 14px);
-  background:var(--mat);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);border-bottom:.5px solid var(--sep)}
-.navbar .l{display:flex;gap:8px;align-items:center}
-.navbar .r{display:flex;gap:8px;align-items:center;justify-content:flex-end}
-.navbar .t{text-align:center;line-height:1.15}
-.navbar .t b{display:block;font-size:17px;font-weight:600}
-.navbar .t small{font-size:12px;color:var(--label2)}
-.navbar.clear{background:linear-gradient(rgba(0,0,0,.55),rgba(0,0,0,0));border:0;-webkit-backdrop-filter:none;backdrop-filter:none;color:#fff}
+.top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.top .brand{font-weight:800;font-size:19px;letter-spacing:.2px}
+.top .brand i{font-style:normal;color:var(--green)}
+.top .sp{flex:1}
+.top button{min-height:40px;padding:8px 12px;font-size:15px}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:13px;padding:4px 10px;border-radius:999px;background:var(--panel2);border:1px solid var(--line);color:var(--mute);white-space:nowrap}
+.pill i{width:9px;height:9px;border-radius:50%;background:#666}
+.pill.ok i{background:var(--green)}.pill.warn i{background:var(--gold)}.pill.err i{background:var(--red)}
 
-.statusrow{display:flex;gap:6px;flex-wrap:wrap;padding:10px calc(var(--safe-r) + 16px) 0 calc(var(--safe-l) + 16px)}
-.chip{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:500;padding:5px 10px;border-radius:999px;background:var(--fill2);color:var(--label2);white-space:nowrap}
-.chip i{width:8px;height:8px;border-radius:50%;background:var(--label3)}
-.chip.ok i{background:var(--green)}.chip.warn i{background:var(--orange)}.chip.err i{background:var(--red)}
+/* Willkommen */
+#welcome{background:radial-gradient(120% 80% at 50% 0%,#18251f 0%,var(--bg) 60%)}
+#welcome .wrap{margin:auto;width:min(560px,100%);display:flex;flex-direction:column;gap:14px}
+#welcome h1{font-size:44px;line-height:1.05;margin:0}
+#welcome h1 i{font-style:normal;color:var(--green)}
+#welcome .logo{width:92px;height:92px}
+.roles{display:flex;flex-direction:column;gap:10px}
+.role{display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:2px;padding:16px;border-radius:16px;background:var(--panel)}
+.role b{font-size:18px}.role span{color:var(--mute);font-size:14px}
+.role.sel{border-color:var(--green);box-shadow:0 0 0 3px rgba(34,165,89,.2)}
+.field{display:flex;flex-direction:column;gap:6px}
+.field label{font-size:14px;color:var(--mute)}
+#joinCode{font-size:28px;letter-spacing:6px;text-align:center;font-variant-numeric:tabular-nums}
 
 /* Anzeigetafel */
-main.grid{flex:1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr) minmax(0,.95fr);gap:16px;align-content:start;align-items:start;
-  padding:14px calc(var(--safe-r) + 16px) calc(var(--safe-b) + 16px) calc(var(--safe-l) + 16px)}
-.card{background:var(--bg2);border-radius:20px}
-.players{display:flex;flex-direction:column;gap:10px}
-.pl{background:var(--bg2);border-radius:20px;padding:14px 16px 12px;position:relative;transition:background .25s,transform .25s}
-.pl.cur{background:var(--bg2);box-shadow:inset 0 0 0 2px var(--tint)}
-.pl .nm{display:flex;justify-content:space-between;align-items:center;font-size:15px;font-weight:600;color:var(--label2)}
-.pl.cur .nm{color:var(--tint)}
-.pl .nm .legs{font-weight:500;font-size:13px;color:var(--label2)}
-.pl .sc{font-size:clamp(52px,8vw,104px);line-height:1;margin:4px 0 6px}
-.pl:not(.cur) .sc{font-size:clamp(34px,4.6vw,56px);color:var(--label2)}
-.pl .sc small{font-size:.32em;font-weight:600;color:var(--label2);margin-left:6px;letter-spacing:0}
-.pl .meta{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--label2)}
-.pl .meta .bad{color:var(--red)}.pl .meta .good{color:var(--green)}
-.bar{height:6px;border-radius:3px;background:var(--fill);overflow:hidden;margin:2px 0 8px}
-.bar>i{display:block;height:100%;background:var(--green);border-radius:3px;transition:width .4s}
-
-/* Cricket-Tabelle */
-.cric{background:var(--bg2);border-radius:20px;padding:6px 6px 10px;overflow:hidden}
-.cric table{width:100%;border-collapse:collapse;table-layout:fixed}
-.cric th{font-size:13px;font-weight:600;color:var(--label2);padding:8px 4px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.cric th.cur{color:var(--tint)}
-.cric th .s{display:block;font-family:var(--rounded);font-size:30px;font-weight:700;color:var(--label);font-variant-numeric:tabular-nums}
-.cric td{text-align:center;height:40px;border-top:.5px solid var(--sep)}
-.cric td.n{font-family:var(--rounded);font-weight:700;font-size:19px;color:var(--label)}
-.cric td.n.dead{color:var(--label3);text-decoration:line-through}
-.cric td.cur{background:var(--cardHi)}
-.mk{width:26px;height:26px;stroke:var(--label);stroke-width:2.6;fill:none;stroke-linecap:round}
-.mk.c{stroke:var(--green)}
-
-/* Aufnahme */
-.turn{padding:16px;display:flex;flex-direction:column;gap:12px}
-.turn .head{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
-.turn .head b{font-size:20px;font-weight:700}
-#msg{font-size:15px;color:var(--label2);text-align:right}
-#msg.bust{color:var(--red);font-weight:600}#msg.won{color:var(--green);font-weight:600}#msg.hot{color:var(--orange);font-weight:600}
+.grid{flex:1;display:grid;align-content:start;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr) minmax(0,1fr);gap:12px;align-items:start}
+.players{display:flex;flex-direction:column;gap:8px}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:16px;padding:10px 14px}
+.pl.cur{border-color:var(--green);background:linear-gradient(180deg,#16251d,var(--panel))}
+.pl .nm{display:flex;justify-content:space-between;font-size:17px}
+.pl .sc{font-size:clamp(44px,7vw,92px);font-weight:800;line-height:1;font-variant-numeric:tabular-nums;letter-spacing:-1px}
+.pl:not(.cur) .sc{font-size:clamp(32px,4.4vw,54px);color:#c9d4ce}
+.pl .meta{display:flex;gap:12px;flex-wrap:wrap;font-size:13px;color:var(--mute)}
+.pl .bust{color:var(--red)}
+.turn{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:10px}
 .slots{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
-.slot{background:var(--fill2);border-radius:16px;min-height:88px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:6px;transition:transform .15s}
-.slot:active{transform:scale(.96)}
-.slot .l{font-family:var(--rounded);font-size:clamp(30px,4.4vw,44px);font-weight:700;font-variant-numeric:tabular-nums;line-height:1.1}
-.slot .s{font-size:11px;color:var(--label2);text-align:center;margin-top:2px}
-.slot.empty .l{color:var(--label3)}
-.slot.miss .l{color:var(--label2)}
-.slot.hit{background:color-mix(in srgb,var(--green) 18%,transparent)}
-.slot.new{animation:pop .45s cubic-bezier(.2,.9,.3,1.3)}
-@keyframes pop{0%{transform:scale(.85);opacity:.3}100%{transform:scale(1);opacity:1}}
+.slot{background:var(--panel2);border:2px solid var(--line);border-radius:14px;min-height:84px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:6px}
+.slot .l{font-size:clamp(28px,4.2vw,44px);font-weight:800;font-variant-numeric:tabular-nums}
+.slot .s{font-size:11px;color:var(--mute);text-align:center}
+.slot.empty .l{color:#34413b}
+.slot.new{animation:pop .5s ease-out}
+@keyframes pop{0%{border-color:var(--gold);transform:scale(1.06)}100%{transform:scale(1)}}
 @media (prefers-reduced-motion:reduce){.slot.new{animation:none}}
-.sumrow{display:flex;justify-content:space-between;align-items:baseline}
-.sumrow span{font-size:15px;color:var(--label2)}
-#vsum{font-size:48px;line-height:1}
-.co{font-size:17px;font-weight:600;color:var(--orange);min-height:22px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.co .tag{font-size:12px;font-weight:600;color:var(--label2);text-transform:uppercase;letter-spacing:.3px}
-.co .d{background:color-mix(in srgb,var(--orange) 16%,transparent);padding:3px 10px;border-radius:8px;font-family:var(--rounded)}
-.acts{display:grid;grid-template-columns:auto 1fr 1.3fr;gap:8px}
-.acts .btn{min-height:54px}
-.dartboard{padding:12px}
+.sumrow{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+#vsum{font-size:44px;font-weight:800;font-variant-numeric:tabular-nums}
+#msg{font-size:17px}
+#msg.bust{color:var(--red);font-weight:700}#msg.won{color:var(--green);font-weight:700}
+.co{font-size:19px;color:var(--gold);min-height:26px;font-weight:600}
+.acts{display:grid;grid-template-columns:1fr 1fr 1.2fr;gap:8px}
+.acts button{min-height:54px;font-size:16px}
+.dartboard{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:10px}
 #svgBoard{width:100%;display:block;max-height:70vh}
-#svgBoard .hit{fill:var(--tint);stroke:#fff;stroke-width:2.5}
-#svgBoard .hit.last{fill:var(--yellow)}
-#svgBoard .glow{fill:none;stroke:var(--yellow);stroke-width:4}
-.hostcode{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:12px calc(var(--safe-r) + 16px) 0 calc(var(--safe-l) + 16px);padding:12px 16px}
-.hostcode b{font-family:var(--rounded);font-size:28px;letter-spacing:4px;font-variant-numeric:tabular-nums}
-.hostcode .sub{font-size:13px;color:var(--label2);display:block}
-.hostcode .hc{flex:1;min-width:180px}
-.hostcode #qr{width:116px;height:116px;background:#fff;border-radius:12px;padding:6px;flex:none}
-.hostcode #qr svg{width:100%;height:100%;display:block}
-.hostcode #qr:empty{display:none}
-.hostcode.mini #qr,.hostcode.mini .hcl{display:none}
-.hostcode.mini{padding:8px 16px}
-.hostcode.mini b{font-size:20px}
+#svgBoard .hit{fill:var(--blue);stroke:#fff;stroke-width:2.5}
+#svgBoard .hit.last{fill:var(--gold)}
+.hostcode{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--panel);border:1px dashed var(--line);border-radius:14px;padding:8px 14px;margin-bottom:10px}
+.hostcode b{font-size:28px;letter-spacing:5px;font-variant-numeric:tabular-nums}
 @media (max-width:900px) and (orientation:portrait){
-  main.grid{grid-template-columns:minmax(0,1fr)}
+  .grid{grid-template-columns:minmax(0,1fr)}
   .dartboard{display:none}
-  .players.many{display:grid;grid-template-columns:1fr 1fr}
-  .players.many .pl:not(.cur) .sc{font-size:34px}
 }
-@media (max-height:520px) and (orientation:landscape){
-  main.grid{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr)}
+@media (max-height:500px) and (orientation:landscape){
+  .grid{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr)}
   .dartboard{display:none}
   .pl .sc{font-size:clamp(36px,9vh,64px)}
   .slot{min-height:64px}
 }
 
-/* Willkommen */
-#welcome{background:var(--bg)}
-#welcome .wrap{margin:auto;width:min(520px,100%);display:flex;flex-direction:column;gap:18px;padding:calc(var(--safe-t) + 40px) calc(var(--safe-r) + 20px) calc(var(--safe-b) + 24px) calc(var(--safe-l) + 20px)}
-.appicon{width:96px;height:96px;border-radius:22px;box-shadow:0 10px 30px rgba(0,0,0,.35);align-self:center;overflow:hidden}
-#welcome h1{font-size:34px;font-weight:700;letter-spacing:.4px;margin:0;text-align:center}
-#welcome .lead{margin:-8px 0 4px;text-align:center;color:var(--label2);font-size:17px}
-.feats{display:flex;flex-direction:column;gap:14px;margin:4px 6px 8px}
-.feat{display:flex;gap:14px;align-items:flex-start}
-.feat .ic{width:30px;height:30px;color:var(--tint);margin-top:2px}
-.feat b{display:block;font-size:15px;font-weight:600}
-.feat span{font-size:15px;color:var(--label2)}
-.footnote{font-size:13px;color:var(--label2);text-align:center;margin:0}
-
-/* Gruppierte Listen */
-.group{background:var(--bg2);border-radius:12px;overflow:hidden}
-.gtitle{font-size:13px;color:var(--label2);text-transform:uppercase;letter-spacing:.2px;margin:0 16px -12px}
-.gfoot{font-size:13px;color:var(--label2);margin:-12px 16px 0}
-.cell{display:flex;align-items:center;gap:12px;min-height:44px;padding:10px 16px;width:100%;text-align:left;position:relative;background:var(--bg2)}
-.cell+.cell::before{content:"";position:absolute;top:0;left:16px;right:0;border-top:.5px solid var(--sep)}
-.cell.iconed+.cell.iconed::before{left:58px}
-button.cell:active,label.cell:active{background:var(--bg3)}
-.cell .tx{flex:1;display:flex;flex-direction:column}
-.cell .tx span{font-size:13px;color:var(--label2);margin-top:1px}
-.cell .val{color:var(--label2)}
-.cell .chk{width:20px;height:20px;color:var(--tint);stroke-width:2.6;visibility:hidden}
-.cell.sel .chk{visibility:visible}
-.cell .badge{width:30px;height:30px;border-radius:7px;display:flex;align-items:center;justify-content:center;color:#fff;flex:none}
-.cell .badge .ic{width:19px;height:19px}
-.cell input[type=text],.cell input:not([type]),.cell input[inputmode]{flex:1;border:0;background:none;outline:none;text-align:right;color:var(--label2);padding:0;min-height:24px}
-.cell input.left{text-align:left;color:var(--label)}
-.cell select{border:0;background:none;color:var(--label2);text-align:right;appearance:none;-webkit-appearance:none;outline:none;padding:0 2px;max-width:60%;direction:rtl}
-.cell .chev{width:14px;height:14px;color:var(--label3);stroke-width:2.6}
-.cell.danger{color:var(--red)}
-.cell.action{color:var(--tint)}
-.cell .del{color:var(--red);width:26px;height:26px;display:flex;align-items:center;justify-content:center}
-.cell .del .ic{width:22px;height:22px;stroke-width:2.2}
-
-/* iOS-Schalter */
-.sw{position:relative;width:51px;height:31px;flex:none}
-.sw input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer;z-index:1}
-.sw i{position:absolute;inset:0;border-radius:16px;background:var(--fill);transition:background .25s}
-.sw i::after{content:"";position:absolute;left:2px;top:2px;width:27px;height:27px;border-radius:50%;background:#fff;box-shadow:0 3px 8px rgba(0,0,0,.15),0 1px 1px rgba(0,0,0,.16);transition:transform .25s cubic-bezier(.3,.7,.4,1)}
-.sw input:checked+i{background:var(--green)}
-.sw input:checked+i::after{transform:translateX(20px)}
-
-/* Segmented Control */
-.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:var(--fill2);border-radius:9px;padding:2px;gap:2px;width:100%}
-.seg button{min-height:32px;border-radius:7px;font-size:15px;font-weight:500;color:var(--label)}
-.seg button.on{background:#636366;box-shadow:0 3px 8px rgba(0,0,0,.12),0 3px 1px rgba(0,0,0,.04);font-weight:600}
-@media (prefers-color-scheme:light){.seg button.on{background:#fff}}
-.cell.segcell{padding:10px 16px}
-
-input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:28px;background:none}
-input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:var(--fill)}
-input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:28px;height:28px;border-radius:50%;background:#fff;margin-top:-12px;box-shadow:0 3px 8px rgba(0,0,0,.2),0 0 1px rgba(0,0,0,.3)}
-
-/* Sheets */
-.scrim{position:fixed;inset:0;z-index:7;background:rgba(0,0,0,.4);animation:fade .25s}
-@keyframes fade{from{opacity:0}}
-.sheet{position:fixed;left:0;right:0;bottom:0;z-index:8;max-height:94%;overflow:auto;background:var(--bg);border-radius:14px 14px 0 0;
-  padding:0 calc(var(--safe-r) + 16px) calc(var(--safe-b) + 20px) calc(var(--safe-l) + 16px);box-shadow:var(--shadow);animation:up .38s cubic-bezier(.2,.9,.25,1)}
-@keyframes up{from{transform:translateY(100%)}}
-@media (min-width:700px){.sheet{left:50%;right:auto;width:560px;transform:translateX(-50%);bottom:auto;top:6%;border-radius:14px;max-height:88%;animation:pop2 .3s cubic-bezier(.2,.9,.25,1)}
-  @keyframes pop2{from{transform:translate(-50%,30px);opacity:0}}}
-.sheet .grab{width:36px;height:5px;border-radius:3px;background:var(--label3);margin:6px auto 0}
-.sheet .sbar{position:sticky;top:0;z-index:2;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:6px 0 8px;background:var(--bg)}
-.sheet .sbar b{font-size:17px;font-weight:600;text-align:center}
-.sheet .sbar .r{text-align:right}
-.sheet .body{display:flex;flex-direction:column;gap:26px;padding-top:8px}
-
-/* Tastenfeld */
-.kp .nums{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
-.kp .nums button,.kp .spec button{min-height:54px;border-radius:12px;background:var(--bg2);font-family:var(--rounded);font-size:22px;font-weight:600;font-variant-numeric:tabular-nums}
-.kp .nums button:active,.kp .spec button:active{background:var(--bg3)}
-.kp .spec{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
-.kp .spec button{font-size:17px;font-family:inherit}
-.kp .spec #kpDel{color:var(--red)}
-
 /* Kamera-Gerät */
 #camScreen{background:transparent;pointer-events:none}
 #camScreen>*{pointer-events:auto}
-.hud{margin:auto calc(var(--safe-r) + 12px) calc(var(--safe-b) + 12px) calc(var(--safe-l) + 12px);display:flex;align-items:flex-end;justify-content:space-between;gap:12px;
-  background:var(--mat);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);border-radius:22px;padding:14px 18px}
-.hud .last{font-size:60px;line-height:1}
-.hud .who{text-align:right;font-size:15px;color:var(--label2)}
-.hud .who b{display:block;font-family:var(--rounded);font-size:38px;color:var(--label);font-variant-numeric:tabular-nums}
-.hud .st{font-size:13px;color:var(--label2)}
+#camScreen .top{background:linear-gradient(rgba(0,0,0,.75),rgba(0,0,0,0));margin:-8px -12px 0;padding:8px 12px}
+.hud{margin-top:auto;display:flex;align-items:flex-end;justify-content:space-between;gap:12px;background:linear-gradient(rgba(0,0,0,0),rgba(0,0,0,.8));margin:auto -12px -10px;padding:30px 16px 14px}
+.hud .last{font-size:64px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+.hud .who{text-align:right;font-size:15px}
+.hud .who b{display:block;font-size:40px;font-variant-numeric:tabular-nums}
 
 /* Kalibrieren */
-#calib{position:fixed;left:0;right:0;bottom:0;z-index:5;padding:12px calc(var(--safe-r) + 16px) calc(var(--safe-b) + 12px) calc(var(--safe-l) + 16px);
-  background:var(--mat);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);border-top:.5px solid var(--sep);display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-#calib p{margin:0 0 2px;flex:1 1 100%;font-size:15px;color:var(--label2)}
-#calib .btn{min-height:44px;font-size:15px;padding:0 14px;border-radius:12px}
-#calib .row{display:flex;gap:8px;flex-wrap:wrap;width:100%}
-#calib .row .grow{flex:1}
-#calib .nudge{display:grid;grid-template-columns:repeat(4,44px);gap:6px}
-#calib .nudge .btn{padding:0}
-#calib .pts{display:flex;gap:6px}
-#calib .pts button{min-width:64px;min-height:36px;padding:0 8px;border-radius:18px;font-size:13px;font-weight:700;border:2px solid}
-#calib:not(.manual) .man{display:none!important}
-#calib .btn.on{background:var(--tint);color:#fff}
-@media (max-height:500px){#calib p{display:none}}
-#loupe{position:fixed;z-index:6;width:150px;height:150px;border-radius:50%;border:3px solid #fff;box-shadow:var(--shadow);pointer-events:none;display:none;background:#000}
+#calib{position:fixed;left:0;right:0;bottom:0;z-index:5;padding:10px calc(var(--safe-r) + 12px) calc(var(--safe-b) + 10px) calc(var(--safe-l) + 12px);background:rgba(11,16,14,.92);border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#calib p{margin:0;flex:1 1 260px;font-size:14px}
+#calib .nudge{display:grid;grid-template-columns:repeat(4,44px);gap:4px}
+#calib .nudge button{padding:0;min-height:40px}
+#calib .pts{display:flex;gap:4px}
+#calib .pts button{min-width:62px;padding:6px;font-size:13px;font-weight:700}
+@media (max-height:500px){#calib p{display:none}#calib{padding-top:6px}}
+#loupe{position:fixed;z-index:6;width:150px;height:150px;border-radius:50%;border:2px solid var(--gold);pointer-events:none;display:none;background:#000}
 
+/* Blätter */
+.sheet{position:fixed;inset:auto 0 0 0;z-index:8;max-height:92%;overflow:auto;background:var(--panel);border-top:1px solid var(--line);border-radius:20px 20px 0 0;padding:16px calc(var(--safe-r) + 16px) calc(var(--safe-b) + 16px) calc(var(--safe-l) + 16px);box-shadow:0 -20px 60px rgba(0,0,0,.6)}
+.sheet h2{margin:0 0 10px;font-size:20px}
+.sheet .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.sheet .mults{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:6px}
+.sheet .nums{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+.sheet .spec{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:6px}
+.sheet .nums button,.sheet .spec button,.sheet .mults button{min-height:50px;font-size:18px;font-weight:700;padding:0}
+.sheet section{border-top:1px solid var(--line);padding-top:12px;margin-top:12px;display:flex;flex-direction:column;gap:8px}
+.check{display:flex;align-items:center;gap:10px;font-size:16px}
+.check input{width:22px;height:22px;min-height:0}
+.scrim{position:fixed;inset:0;z-index:7;background:rgba(0,0,0,.5)}
 #dim{position:fixed;inset:0;z-index:20;background:#000;display:flex;align-items:flex-end;justify-content:center;padding-bottom:50px;color:#333;font-size:14px}
-#toast{position:fixed;left:50%;top:calc(var(--safe-t) + 58px);transform:translate(-50%,-12px);z-index:30;background:var(--mat);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);
-  padding:12px 20px;border-radius:999px;opacity:0;transition:opacity .25s,transform .35s cubic-bezier(.2,.9,.3,1.2);pointer-events:none;max-width:90vw;text-align:center;font-size:15px;font-weight:600;box-shadow:var(--shadow)}
-#toast.show{opacity:1;transform:translate(-50%,0)}
+#toast{position:fixed;left:50%;top:calc(var(--safe-t) + 60px);transform:translateX(-50%);z-index:30;background:var(--panel2);border:1px solid var(--line);padding:10px 16px;border-radius:12px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw;text-align:center}
+#toast.show{opacity:1}
 </style>
 </head>
 <body>
-<!-- Symbole im Stil der SF Symbols -->
-<svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8l1.6 2.3 2.7-.7.6 2.7 2.6 1-1 2.6 1.9 2-1.9 2 1 2.6-2.6 1-.6 2.7-2.7-.7L12 21.2l-1.6-2.3-2.7.7-.6-2.7-2.6-1 1-2.6L3.6 12l1.9-2-1-2.6 2.6-1 .6-2.7 2.7.7z"/></symbol>
-  <symbol id="i-cam" viewBox="0 0 24 24"><path d="M3 8.5A2.5 2.5 0 0 1 5.5 6h1.8l1.4-2h6.6l1.4 2h1.8A2.5 2.5 0 0 1 21 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/><circle cx="12" cy="13" r="3.8"/></symbol>
-  <symbol id="i-scope" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4"/><path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4"/></symbol>
-  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
-  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
-  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
-  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
-  <symbol id="i-minus" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="currentColor" stroke="none"/><path d="M8 12h8" stroke="#fff"/></symbol>
-  <symbol id="i-iphone" viewBox="0 0 24 24"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 5h3"/></symbol>
-  <symbol id="i-display" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
-  <symbol id="i-video" viewBox="0 0 24 24"><rect x="2.5" y="6" width="13" height="12" rx="2.5"/><path d="M15.5 10.5l6-3.5v10l-6-3.5"/></symbol>
-  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2.5L5 13.5h6l-1 8 8-11h-6z"/></symbol>
-  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></symbol>
-  <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/></symbol>
-  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/></symbol>
-  <symbol id="i-wand" viewBox="0 0 24 24"><path d="M4 20L15 9"/><path d="M15 3.5v3M18.5 5.5l-2 2M20.5 9h-3M13 6.5l2 2"/></symbol>
-  <symbol id="i-rotl" viewBox="0 0 24 24"><path d="M4 4v5h5"/><path d="M4.6 9A8 8 0 1 1 4 13"/></symbol>
-  <symbol id="i-rotr" viewBox="0 0 24 24"><path d="M20 4v5h-5"/><path d="M19.4 9A8 8 0 1 0 20 13"/></symbol>
-  <symbol id="i-hand" viewBox="0 0 24 24"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V11M11 10V4a1.5 1.5 0 0 1 3 0v6M14 10V5.5a1.5 1.5 0 0 1 3 0V13c0 4.5-2.5 8-6.5 8C7 21 5 18 4 15.5l-.8-2.3a1.4 1.4 0 0 1 2.5-1.2L8 15"/></symbol>
-</svg>
-
 <video id="video" playsinline muted autoplay></video>
 <canvas id="overlay"></canvas>
 
 <!-- Start: Rolle wählen -->
 <section id="welcome" class="screen">
   <div class="wrap">
-    <svg class="appicon" viewBox="0 0 96 96" aria-hidden="true">
-      <defs><linearGradient id="ig" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2c2c2e"/><stop offset="1" stop-color="#0b0b0c"/></linearGradient></defs>
-      <rect width="96" height="96" fill="url(#ig)"/>
-      <g transform="translate(48 50)"><circle r="33" fill="#111"/><circle r="29" fill="#ff453a"/><circle r="26.5" fill="#f2e6c9"/><circle r="18" fill="#30d158"/><circle r="15.5" fill="#1c1c1e"/><circle r="5" fill="#30d158"/><circle r="2.3" fill="#ff453a"/></g>
-      <path d="M51 47L74 24" stroke="#fff" stroke-width="3" stroke-linecap="round"/><path d="M70 18l9-1-1 9z" fill="#0a84ff"/>
+    <svg class="logo" viewBox="-110 -110 220 220" aria-hidden="true">
+      <circle r="104" fill="#111"/><circle r="92" fill="#e0463a"/><circle r="84" fill="#f1e4c6"/><circle r="56" fill="#22a559"/><circle r="49" fill="#111"/><circle r="15" fill="#22a559"/><circle r="7" fill="#e0463a"/>
+      <path d="M8 -6 L70 -70" stroke="#eef3ef" stroke-width="6" stroke-linecap="round"/><path d="M58 -82 L86 -86 L82 -58 Z" fill="#f3c14b"/>
     </svg>
-    <h1>DartCam</h1>
-    <p class="lead">Die Kamera erkennt, wo deine Pfeile stecken. Alles bleibt auf dem Gerät.</p>
-    <div class="feats">
-      <div class="feat"><svg class="ic"><use href="#i-target"/></svg><div><b>Automatisch zählen</b><span>X01, Cricket, Around the Clock und Elimination.</span></div></div>
-      <div class="feat"><svg class="ic"><use href="#i-wand"/></svg><div><b>Kalibrieren mit einem Tipp</b><span>Die Scheibe wird im Bild selbst gefunden.</span></div></div>
-      <div class="feat"><svg class="ic"><use href="#i-lock"/></svg><div><b>Privat</b><span>Bilder verlassen das Gerät nie.</span></div></div>
+    <h1>Dart<i>Cam</i></h1>
+    <p class="mute" style="margin:0">Erkennt per Kamera, in welchen Feldern deine Pfeile stecken. Die Bilder werden nur auf dem Gerät ausgewertet.</p>
+    <div class="roles">
+      <button class="role" data-role="solo"><b>Alles auf diesem Gerät</b><span>Kamera und Anzeige auf einem iPhone oder iPad. Funktioniert offline; weitere Kameras lassen sich im Menü dazukoppeln.</span></button>
+      <button class="role" data-role="host"><b>Anzeige</b><span>Zeigt den Spielstand. Andere Geräte koppeln sich als Kameras dazu. Die eigene Kamera kann mitlaufen.</span></button>
+      <button class="role" data-role="cam"><b>Kamera für eine Anzeige</b><span>Erkennt die Pfeile und schickt sie an das Gerät mit der Anzeige.</span></button>
     </div>
-    <p class="gtitle" style="margin-bottom:-10px">Dieses Gerät ist …</p>
-    <div class="group" role="radiogroup">
-      <button class="cell iconed role" data-role="solo"><span class="badge" style="background:var(--tint)"><svg class="ic"><use href="#i-iphone"/></svg></span><span class="tx">Kamera und Anzeige<span>Ein iPhone oder iPad macht alles. Auch offline.</span></span><svg class="ic chk"><use href="#i-check"/></svg></button>
-      <button class="cell iconed role" data-role="host"><span class="badge" style="background:var(--indigo)"><svg class="ic"><use href="#i-display"/></svg></span><span class="tx">Anzeige<span>Zeigt den Spielstand, andere Geräte filmen.</span></span><svg class="ic chk"><use href="#i-check"/></svg></button>
-      <button class="cell iconed role" data-role="cam"><span class="badge" style="background:var(--green)"><svg class="ic"><use href="#i-video"/></svg></span><span class="tx">Kamera für eine Anzeige<span>Erkennt Pfeile und schickt sie weiter.</span></span><svg class="ic chk"><use href="#i-check"/></svg></button>
+    <div id="joinBox" class="hidden" style="display:flex;flex-direction:column;gap:10px">
+      <div class="field"><label for="joinCode">Code, der auf der Anzeige steht</label><input id="joinCode" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off"></div>
+      <div class="field"><label for="camName">Name dieser Kamera</label><input id="camName" maxlength="16"></div>
     </div>
-    <div id="joinBox" class="group hidden">
-      <label class="cell"><span class="tx">Code der Anzeige</span><input id="joinCode" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" placeholder="000000"></label>
-      <label class="cell"><span class="tx">Name dieser Kamera</span><input id="camName" maxlength="16"></label>
-    </div>
-    <button id="goBtn" class="btn tint" disabled>Weiter</button>
-    <p class="footnote" id="secureNote"></p>
+    <button id="goBtn" class="primary" disabled>Weiter</button>
+    <p class="fine" id="secureNote"></p>
   </div>
 </section>
 
 <!-- Anzeigetafel (Ein Gerät / Anzeige) -->
 <section id="board" class="screen hidden">
-  <header class="navbar">
-    <div class="l"><button class="icbtn" id="menuBtn" aria-label="Einstellungen"><svg class="ic"><use href="#i-gear"/></svg></button><button class="icbtn" id="camBtn" aria-label="Kamerabild"><svg class="ic"><use href="#i-cam"/></svg></button></div>
-    <div class="t"><b id="gameTitle">501</b><small id="gameSub">Runde 1</small></div>
-    <div class="r"><button class="icbtn" id="calBtn" aria-label="Kalibrieren"><svg class="ic"><use href="#i-scope"/></svg></button><button class="link bold" id="newBtn">Neu</button></div>
-  </header>
-  <div id="pills" class="statusrow"></div>
-  <div id="hostCode" class="card hostcode hidden">
-    <div id="qr" aria-label="QR-Code zum Koppeln"></div>
-    <div class="hc">
-      <span class="sub">Weitere Kamera koppeln</span>
-      <b id="codeTxt" class="num">––––––</b>
-      <span class="sub hcl">QR-Code mit der Kamera des anderen iPhones scannen – oder dort „Kamera für eine Anzeige“ wählen und den Code eingeben.</span>
-      <span class="sub" id="linkState"></span>
-    </div>
-    <button class="link" id="hcToggle">Ausblenden</button>
+  <div class="top">
+    <div class="brand">Dart<i>Cam</i></div>
+    <div id="pills" class="row" style="display:flex;gap:6px;flex-wrap:wrap"></div>
+    <div class="sp"></div>
+    <button id="camBtn">Kamerabild</button>
+    <button id="calBtn">Kalibrieren</button>
+    <button id="menuBtn">Menü</button>
   </div>
-  <main class="grid">
+  <div id="hostCode" class="hostcode hidden">
+    <span class="mute">Kameras koppeln mit Code</span><b id="codeTxt">––––––</b><span class="fine" id="linkState"></span>
+  </div>
+  <div class="grid">
     <div id="players" class="players"></div>
-    <div class="turn card">
-      <div class="head"><b id="turnName"></b><span id="msg"></span></div>
+    <div class="turn">
       <div id="slots" class="slots"></div>
-      <div class="sumrow"><span id="sumLbl">Punkte</span><b id="vsum" class="num">0</b></div>
+      <div class="sumrow"><span id="msg"></span><span id="vsum">0</span></div>
       <div id="checkout" class="co"></div>
       <div class="acts">
-        <button class="btn" id="undoBtn" aria-label="Rückgängig"><svg class="ic"><use href="#i-undo"/></svg></button>
-        <button class="btn" id="addBtn">Eintragen</button>
-        <button class="btn tint" id="nextBtn">Weiter</button>
+        <button id="addBtn">Pfeil eintragen</button>
+        <button id="undoBtn">Rückgängig</button>
+        <button id="nextBtn" class="primary">Weiter</button>
       </div>
     </div>
-    <div class="dartboard card"><svg id="svgBoard" viewBox="-230 -230 460 460" aria-label="Dartscheibe mit Treffern"></svg></div>
-  </main>
+    <div class="dartboard"><svg id="svgBoard" viewBox="-230 -230 460 460" aria-label="Dartscheibe mit Treffern"></svg></div>
+  </div>
 </section>
 
 <!-- Kamera-Gerät -->
 <section id="camScreen" class="screen hidden">
-  <header class="navbar clear">
-    <div class="l"><button class="icbtn" id="menuBtn2" aria-label="Einstellungen"><svg class="ic"><use href="#i-gear"/></svg></button><span id="camPill" class="chip err"><i></i>getrennt</span></div>
-    <div class="t"><b>Kamera</b></div>
-    <div class="r"><button class="icbtn" id="dimBtn" aria-label="Abdunkeln"><svg class="ic"><use href="#i-moon"/></svg></button><button class="icbtn" id="calBtn2" aria-label="Kalibrieren"><svg class="ic"><use href="#i-scope"/></svg></button></div>
-  </header>
+  <div class="top">
+    <div class="brand">Dart<i>Cam</i> · Kamera</div>
+    <span id="camPill" class="pill err"><i></i>getrennt</span>
+    <div class="sp"></div>
+    <button id="calBtn2">Kalibrieren</button>
+    <button id="dimBtn">Abdunkeln</button>
+    <button id="menuBtn2">Menü</button>
+  </div>
   <div class="hud">
-    <div><div class="st" id="hudStatus">Starte Kamera …</div><div class="last num" id="hudLast">–</div></div>
+    <div><div class="fine" id="hudStatus">Starte Kamera …</div><div class="last" id="hudLast">–</div></div>
     <div class="who"><span id="hudName"></span><b id="hudScore"></b></div>
   </div>
 </section>
 
 <!-- Kalibrieren -->
 <div id="calib" class="hidden">
-  <p id="calMsg">Das grüne Netz muss genau auf den Drähten der Scheibe liegen.</p>
-  <div class="row">
-    <button class="btn tint grow" id="calAuto"><svg class="ic"><use href="#i-wand"/></svg>Automatisch</button>
-    <button class="btn" id="calRotL" aria-label="Netz gegen den Uhrzeigersinn drehen"><svg class="ic"><use href="#i-rotl"/></svg></button>
-    <button class="btn" id="calRotR" aria-label="Netz im Uhrzeigersinn drehen"><svg class="ic"><use href="#i-rotr"/></svg></button>
-    <button class="btn" id="calManual" aria-label="Von Hand"><svg class="ic"><use href="#i-hand"/></svg></button>
-  </div>
-  <div class="pts man" id="calPts"></div>
-  <div class="row man"><div class="nudge"><button class="btn" data-n="-1,0">◀</button><button class="btn" data-n="0,-1">▲</button><button class="btn" data-n="0,1">▼</button><button class="btn" data-n="1,0">▶</button></div><button class="btn" id="calReset">Zurücksetzen</button></div>
-  <div class="row"><button class="btn grow" id="calCancel">Abbrechen</button><button class="btn green grow" id="calSave">Speichern</button></div>
+  <p>Ziehe die 4 Punkte auf die <b>äußere Kante des Doppelrings</b>, genau auf den Draht zwischen den Zahlen. Das grüne Netz muss danach auf der Scheibe liegen.</p>
+  <div class="pts" id="calPts"></div>
+  <div class="nudge"><button data-n="-1,0">◀</button><button data-n="0,-1">▲</button><button data-n="0,1">▼</button><button data-n="1,0">▶</button></div>
+  <button id="calReset">Zurücksetzen</button>
+  <button id="calCancel">Abbrechen</button>
+  <button id="calSave" class="primary">Speichern</button>
 </div>
 <canvas id="loupe" width="150" height="150"></canvas>
 
 <div id="scrim" class="scrim hidden"></div>
 
-<!-- Tastenfeld -->
-<div id="keypad" class="sheet kp hidden">
-  <div class="grab"></div>
-  <div class="sbar"><button class="link" id="kpClose" style="text-align:left">Abbrechen</button><b id="kpTitle">Pfeil eintragen</b><span></span></div>
-  <div class="body" style="gap:12px">
-    <div class="seg" id="kpMult"><button data-m="1" class="on">Single</button><button data-m="2">Double</button><button data-m="3">Triple</button></div>
-    <div class="nums" id="kpNums"></div>
-    <div class="spec"><button data-s="25">25</button><button data-s="50">Bull</button><button data-s="0">Miss</button><button data-s="del" id="kpDel">Löschen</button></div>
-  </div>
+<!-- Pfeil eintragen / korrigieren -->
+<div id="keypad" class="sheet hidden">
+  <h2 id="kpTitle">Pfeil eintragen</h2>
+  <div class="mults"><button data-m="1" class="on">Single</button><button data-m="2">Double</button><button data-m="3">Triple</button></div>
+  <div class="nums" id="kpNums"></div>
+  <div class="spec"><button data-s="25">25</button><button data-s="50">Bull</button><button data-s="0">Miss</button><button data-s="del" id="kpDel">Löschen</button></div>
+  <div class="row" style="margin-top:10px;justify-content:flex-end"><button id="kpClose">Schließen</button></div>
 </div>
 
-<!-- Neues Spiel -->
-<div id="newGame" class="sheet hidden">
-  <div class="grab"></div>
-  <div class="sbar"><button class="link" id="ngCancel" style="text-align:left">Abbrechen</button><b>Neues Spiel</b><button class="link bold r" id="ngStart">Starten</button></div>
-  <div class="body">
-    <div>
-      <p class="gtitle" style="margin-bottom:6px">Spiel</p>
-      <div class="group" id="ngModes">
-        <button class="cell" data-mode="x01"><span class="tx">X01<span>301 · 501 · 701 auf genau null</span></span><svg class="ic chk"><use href="#i-check"/></svg></button>
-        <button class="cell" data-mode="cricket"><span class="tx">Cricket<span>15 bis 20 und Bull schließen, Punkte sammeln</span></span><svg class="ic chk"><use href="#i-check"/></svg></button>
-        <button class="cell" data-mode="atc"><span class="tx">Around the Clock<span>1 bis 20 der Reihe nach, zum Schluss Bull</span></span><svg class="ic chk"><use href="#i-check"/></svg></button>
-        <button class="cell" data-mode="elim"><span class="tx">Elimination<span>Hochzählen – wer gleichzieht, schickt den anderen auf 0</span></span><svg class="ic chk"><use href="#i-check"/></svg></button>
-      </div>
-    </div>
-    <div id="ngOpts">
-      <p class="gtitle" style="margin-bottom:6px">Regeln</p>
-      <div class="group">
-        <div class="cell segcell" id="ngStartRow"><div class="seg" id="ngStarts"><button data-st="301">301</button><button data-st="501">501</button><button data-st="701">701</button></div></div>
-        <div class="cell segcell" id="ngTargetRow"><div class="seg" id="ngTargets"><button data-tg="301">bis 301</button><button data-tg="501">bis 501</button></div></div>
-        <label class="cell" id="ngDoutRow"><span class="tx">Double-Out</span><span class="sw"><input type="checkbox" id="ngDout"><i></i></span></label>
-        <label class="cell" id="ngDinRow"><span class="tx">Double-In</span><span class="sw"><input type="checkbox" id="ngDin"><i></i></span></label>
-        <label class="cell" id="ngStepsRow"><span class="tx">Double und Triple springen weiter<span>Ein Triple zählt wie drei Treffer</span></span><span class="sw"><input type="checkbox" id="ngSteps"><i></i></span></label>
-      </div>
-      <p class="gfoot" id="ngHint" style="margin-top:6px"></p>
-    </div>
-    <div>
-      <p class="gtitle" style="margin-bottom:6px">Spieler</p>
-      <div class="group" id="ngPlayers"></div>
-    </div>
-  </div>
-</div>
-
-<!-- Einstellungen -->
+<!-- Menü -->
 <div id="menu" class="sheet hidden">
-  <div class="grab"></div>
-  <div class="sbar"><span></span><b>Einstellungen</b><button class="link bold r" id="mClose">Fertig</button></div>
-  <div class="body">
-    <div id="mPlay">
-      <p class="gtitle" style="margin-bottom:6px">Ablauf und Ansage</p>
-      <div class="group">
-        <label class="cell"><span class="tx">Automatisch weiter<span>Nach dem Pfeile-Ziehen ist der Nächste dran</span></span><span class="sw"><input type="checkbox" id="mAuto"><i></i></span></label>
-        <label class="cell"><span class="tx">Aufnahme ansagen</span><span class="sw"><input type="checkbox" id="mVoice"><i></i></span></label>
-        <label class="cell"><span class="tx">Jeden Pfeil ansagen</span><span class="sw"><input type="checkbox" id="mVoiceEach"><i></i></span></label>
-      </div>
-    </div>
-    <div id="mCam">
-      <p class="gtitle" style="margin-bottom:6px">Kamera</p>
-      <div class="group">
-        <label class="cell" id="mUseCamRow"><span class="tx">Kamera dieses Geräts mitbenutzen</span><span class="sw"><input type="checkbox" id="mUseCam"><i></i></span></label>
-        <div class="cell" style="flex-direction:column;align-items:stretch;gap:4px"><span class="tx" style="flex-direction:row;justify-content:space-between">Empfindlichkeit<span id="mSensVal" style="margin:0;font-size:17px"></span></span><input type="range" id="mSens" min="14" max="48" step="1"></div>
-        <label class="cell"><span class="tx">Auflösung</span><select id="mRes"><option value="1280x720">720p</option><option value="1920x1080">1080p</option></select><svg class="ic chev"><use href="#i-chev"/></svg></label>
-        <label class="cell"><span class="tx">Objektiv</span><select id="mDev"><option value="">Rückkamera</option></select><svg class="ic chev"><use href="#i-chev"/></svg></label>
-        <button class="cell action" id="mRef">Leere Scheibe neu aufnehmen</button>
-      </div>
-      <p class="gfoot" style="margin-top:6px">1080p ist genauer. Ausgewertet wird nur der Bereich um die Scheibe.</p>
-    </div>
-    <div id="mLearnBox">
-      <p class="gtitle" style="margin-bottom:6px">Gelernt aus Korrekturen</p>
-      <div class="group" id="mLearn"></div>
-      <p class="gfoot" style="margin-top:6px">Tippst du einen falsch erkannten Pfeil an und korrigierst ihn, merkt sich die App, wie weit jede Kamera danebenlag. Ein gleichbleibender Versatz wird ab drei Korrekturen ausgeglichen, und unzuverlässige Kameras zählen beim Zusammenführen weniger.</p>
-    </div>
-    <div>
-      <p class="gtitle" style="margin-bottom:6px">Gerät</p>
-      <div class="group">
-        <button class="cell action" id="mPair">Weitere Kameras koppeln</button>
-        <button class="cell action" id="mRole">Rolle wechseln</button>
-      </div>
-      <p class="gfoot" style="margin-top:6px" id="mInfo"></p>
-    </div>
-  </div>
+  <h2>Menü</h2>
+  <section id="mGame">
+    <b>Neues Spiel</b>
+    <div class="field"><label for="mNames">Spieler (ein Name pro Zeile)</label><textarea id="mNames" rows="3"></textarea></div>
+    <div class="row" id="mStarts"><button data-st="301">301</button><button data-st="501">501</button><button data-st="701">701</button></div>
+    <label class="check"><input type="checkbox" id="mDout"> Double-Out</label>
+    <label class="check"><input type="checkbox" id="mDin"> Double-In</label>
+    <button class="primary" id="mStart">Spiel starten</button>
+  </section>
+  <section id="mPlay">
+    <b>Ablauf und Ansage</b>
+    <label class="check"><input type="checkbox" id="mAuto"> Nach dem Pfeile-Ziehen automatisch zum nächsten Spieler</label>
+    <label class="check"><input type="checkbox" id="mVoice"> Punkte der Aufnahme ansagen</label>
+    <label class="check"><input type="checkbox" id="mVoiceEach"> Jeden Pfeil ansagen</label>
+  </section>
+  <section id="mCam">
+    <b>Kamera</b>
+    <label class="check" id="mUseCamRow"><input type="checkbox" id="mUseCam"> Kamera dieses Geräts mitbenutzen</label>
+    <label class="check" id="mPairRow"><input type="checkbox" id="mPair"> Weitere Kameras koppeln (z. B. iPad; braucht Internet)</label>
+    <div class="field"><label for="mSens">Empfindlichkeit: <span id="mSensVal"></span></label><input type="range" id="mSens" min="14" max="48" step="1"></div>
+    <div class="field"><label for="mRes">Auflösung</label><select id="mRes"><option value="1280x720">720p (schneller)</option><option value="1920x1080">1080p (genauer)</option></select></div>
+    <div class="field"><label for="mDev">Objektiv</label><select id="mDev"><option value="">Rückkamera (Standard)</option></select></div>
+    <button id="mRef">Leere Scheibe neu aufnehmen</button>
+  </section>
+  <section>
+    <div class="row"><button id="mRole">Rolle wechseln</button><div style="flex:1"></div><button class="primary" id="mClose">Schließen</button></div>
+    <span class="fine" id="mInfo"></span>
+  </section>
 </div>
 
 <div id="dim" class="hidden">Tippen zum Aufwecken – die Kamera arbeitet weiter</div>
@@ -595,314 +382,15 @@ function lineIntersection(p1, p2, q1, q2) {
 }
 
 // Mehrere Kamera-Meldungen zu einem Treffer zusammenführen
-// ------------------------------------------------ Automatische Kalibrierung
-// Sucht die Scheibe über den roten und grünen Doppelring: Außenkante als Ellipse,
-// danach die 20 Farbwechsel im Doppelring = die Drähte zwischen den Feldern.
-function homographyLS(src, dst) {
-  // Ausgleichs-Homographie für beliebig viele Punktpaare (mit Normierung)
-  const nrm = (pts) => {
-    const n = pts.length, mx = pts.reduce((s, p) => s + p[0], 0) / n, my = pts.reduce((s, p) => s + p[1], 0) / n;
-    const d = pts.reduce((s, p) => s + Math.hypot(p[0] - mx, p[1] - my), 0) / n || 1, sc = Math.SQRT2 / d;
-    return { T: [sc, 0, -sc * mx, 0, sc, -sc * my, 0, 0, 1], Ti: [1 / sc, 0, mx, 0, 1 / sc, my, 0, 0, 1], p: pts.map(q => [(q[0] - mx) * sc, (q[1] - my) * sc]) };
-  };
-  const S = nrm(src), D = nrm(dst);
-  const M = Array.from({ length: 8 }, () => new Array(8).fill(0)), v = new Array(8).fill(0);
-  const add = (row, t) => { for (let i = 0; i < 8; i++) { v[i] += row[i] * t; for (let j = 0; j < 8; j++) M[i][j] += row[i] * row[j]; } };
-  for (let i = 0; i < S.p.length; i++) {
-    const [x, y] = S.p[i], [u, w] = D.p[i];
-    add([x, y, 1, 0, 0, 0, -u * x, -u * y], u);
-    add([0, 0, 0, x, y, 1, -w * x, -w * y], w);
-  }
-  const h = solveLin(M, v);
-  if (!h) return null;
-  const Hn = [...h, 1];
-  return mul3(D.Ti, mul3(Hn, S.T));
-}
-
-function solveLin(A, b) {
-  const n = b.length; A = A.map(r => r.slice()); b = b.slice();
-  for (let c = 0; c < n; c++) {
-    let p = c;
-    for (let r = c + 1; r < n; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
-    [A[c], A[p]] = [A[p], A[c]]; [b[c], b[p]] = [b[p], b[c]];
-    if (Math.abs(A[c][c]) < 1e-12) return null;
-    for (let r = 0; r < n; r++) {
-      if (r === c) continue;
-      const f = A[r][c] / A[c][c];
-      if (!f) continue;
-      for (let k = c; k < n; k++) A[r][k] -= f * A[c][k];
-      b[r] -= f * b[c];
-    }
-  }
-  return b.map((v, i) => v / A[i][i]);
-}
-
-// Kegelschnitt A x² + B xy + C y² + D x + E y = 1 (Koordinaten relativ zu o, geteilt durch s)
-function fitConic(pts, o, s) {
-  const M = Array.from({ length: 5 }, () => new Array(5).fill(0)), v = new Array(5).fill(0);
-  for (const p of pts) {
-    const x = (p[0] - o[0]) / s, y = (p[1] - o[1]) / s, r = [x * x, x * y, y * y, x, y];
-    for (let i = 0; i < 5; i++) { v[i] += r[i]; for (let j = 0; j < 5; j++) M[i][j] += r[i] * r[j]; }
-  }
-  const c = solveLin(M, v);
-  return c ? ellipseFromConic(c, o, s) : null;
-}
-
-function ellipseFromConic([A, B, C, D, E], o, s) {
-  const F = -1, det = 4 * A * C - B * B;
-  if (!(det > 0)) return null;
-  const x0 = (-2 * C * D + B * E) / det, y0 = (-2 * A * E + B * D) / det;
-  const F0 = A * x0 * x0 + B * x0 * y0 + C * y0 * y0 + D * x0 + E * y0 + F;
-  let a = A, b = B / 2, c = C, k = -F0;
-  if (a + c < 0) { a = -a; b = -b; c = -c; k = -k; }
-  if (!(k > 0)) return null;
-  // in Bildkoordinaten: (p-m)ᵀ Q (p-m) = 1
-  const q = 1 / (k * s * s), Q = [a * q, b * q, c * q];
-  const tr = Q[0] + Q[2], dd = Math.sqrt((Q[0] - Q[2]) ** 2 + 4 * Q[1] * Q[1]);
-  const l1 = (tr + dd) / 2, l2 = (tr - dd) / 2;
-  if (!(l2 > 0)) return null;
-  return { m: [o[0] + x0 * s, o[1] + y0 * s], Q, ratio: Math.sqrt(l2 / l1), area: Math.PI / Math.sqrt(l1 * l2), rMin: 1 / Math.sqrt(l1), rMax: 1 / Math.sqrt(l2) };
-}
-
-const ellRho = (e, p) => { const x = p[0] - e.m[0], y = p[1] - e.m[1]; return Math.sqrt(e.Q[0] * x * x + 2 * e.Q[1] * x * y + e.Q[2] * y * y); };
-const ellAt = (e, phi) => { const c = Math.cos(phi), s = Math.sin(phi), d = 1 / Math.sqrt(e.Q[0] * c * c + 2 * e.Q[1] * c * s + e.Q[2] * s * s); return [e.m[0] + c * d, e.m[1] + s * d]; };
-
-function detectBoard(img) {
-  const W0 = img.width, H0 = img.height, src = img.data;
-  const k = Math.max(1, Math.round(Math.max(W0, H0) / 720));
-  const w = Math.floor(W0 / k), h = Math.floor(H0 / k), kk = k * k;
-  // 1 = rot, 2 = grün, 0 = sonst
-  const cls = new Uint8Array(w * h);
-  let sx = 0, sy = 0, sn = 0;
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    let r = 0, g = 0, b = 0;
-    for (let dy = 0; dy < k; dy++) { let i = ((y * k + dy) * W0 + x * k) * 4; for (let dx = 0; dx < k; dx++, i += 4) { r += src[i]; g += src[i + 1]; b += src[i + 2]; } }
-    r /= kk; g /= kk; b /= kk;
-    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
-    if (mx < 30 || d < 18) continue;
-    const sat = d / mx;
-    let hue = mx === r ? ((g - b) / d) * 60 : mx === g ? (2 + (b - r) / d) * 60 : (4 + (r - g) / d) * 60;
-    if (hue < 0) hue += 360;
-    let c = 0;
-    if ((hue < 16 || hue > 330) && sat > 0.42 && mx > 45) c = 1;
-    else if (hue > 85 && hue < 180 && sat > 0.25) c = 2;
-    if (c) { cls[y * w + x] = c; sx += x; sy += y; sn++; }
-  }
-  if (sn < 200) return { error: 'Keine roten und grünen Ringe gefunden' };
-  // Startpunkt: robuster Schwerpunkt der farbigen Pixel
-  let cx = sx / sn, cy = sy / sn;
-  for (let it = 0; it < 4; it++) {
-    const ds = [];
-    for (let i = 0; i < cls.length; i += 3) if (cls[i]) ds.push(Math.hypot(i % w - cx, (i / w | 0) - cy));
-    ds.sort((a, b) => a - b);
-    const lim = ds[ds.length >> 1] * 1.6;
-    let ax = 0, ay = 0, an = 0;
-    for (let i = 0; i < cls.length; i++) if (cls[i]) { const x = i % w, y = i / w | 0; if (Math.hypot(x - cx, y - cy) < lim) { ax += x; ay += y; an++; } }
-    if (!an) break;
-    cx = ax / an; cy = ay / an;
-  }
-  const at = (x, y) => { const xi = Math.round(x), yi = Math.round(y); return xi < 0 || yi < 0 || xi >= w || yi >= h ? 255 : cls[yi * w + xi]; };
-
-  // Strahlen: alle Stellen, an denen ein farbiger Ring nach außen endet
-  const NR = 360;
-  const castRays = (ox, oy) => {
-    const rays = [];
-    const rmax = Math.hypot(w, h);
-    for (let j = 0; j < NR; j++) {
-      const a = (j / NR) * 2 * Math.PI, dx = Math.cos(a) * 0.5, dy = Math.sin(a) * 0.5, L = [];
-      let run = 0, gap = 0, last = null;
-      for (let t = 4; t < rmax * 2; t++) {
-        const x = ox + dx * t, y = oy + dy * t, c = at(x, y);
-        if (c === 255) break;
-        if (c) { if (gap >= 4) run = 0; run++; gap = 0; last = [x, y]; }
-        else if (run) { gap++; if (gap === 4) { if (run >= 3) L.push(last); run = 0; } }
-      }
-      rays.push(L);
-    }
-    return rays;
-  };
-
-  let rays = castRays(cx, cy);
-  const all = [];
-  rays.forEach((L, j) => L.forEach(p => all.push([p[0], p[1], j])));
-  if (all.length < 50) return { error: 'Zu wenig Kanten gefunden' };
-  const minR = 0.06 * Math.min(w, h);
-  const stamp = new Int32Array(NR); let stampId = 0;
-  const coverage = (e, tol) => {
-    stampId++; let cov = 0;
-    for (const p of all) if (Math.abs(ellRho(e, p) - 1) < tol && stamp[p[2]] !== stampId) { stamp[p[2]] = stampId; cov++; }
-    return cov;
-  };
-  let rnd = 12345;
-  const rand = () => { rnd = (rnd * 1103515245 + 12345) & 0x7fffffff; return rnd / 0x7fffffff; };
-  const hyps = [];
-  for (let it = 0; it < 2500; it++) {
-    const base = Math.floor(rand() * NR), pts = [];
-    for (let q = 0; q < 5; q++) {
-      const L = rays[(base + q * NR / 5 + Math.floor((rand() - 0.5) * NR / 8) + NR) % NR];
-      if (!L.length) continue;
-      const u = rand(), rank = u < 0.55 ? 0 : u < 0.8 ? 1 : u < 0.92 ? 2 : 3;
-      pts.push(L[Math.max(0, L.length - 1 - rank)]);
-    }
-    if (pts.length < 5) continue;
-    const e = fitConic(pts, [cx, cy], 100);
-    if (!e || e.ratio < 0.3 || e.rMin < minR || e.m[0] < 0 || e.m[1] < 0 || e.m[0] > w || e.m[1] > h) continue;
-    const cov = coverage(e, 0.02);
-    if (cov >= 0.5 * NR) hyps.push({ e, cov });
-  }
-  // Die Außenkante des Doppelrings ist die größte Ellipse, die fast so gut rundum belegt ist wie die beste
-  const maxCov = hyps.reduce((m, q) => Math.max(m, q.cov), 0);
-  let best = null;
-  for (const q of hyps) if (q.cov >= 0.9 * maxCov && (!best || q.e.area > best.e.area)) best = q;
-  if (!best) return { error: 'Doppelring nicht gefunden' };
-
-  // Verfeinern: je Strahl der passendste Punkt, neu einpassen; dann Strahlen vom Ellipsenmittelpunkt
-  let e = best.e;
-  const refine = (tol) => {
-    const sel = [];
-    rays.forEach(L => {
-      let bp = null, bd = tol;
-      for (const p of L) { const d = Math.abs(ellRho(e, p) - 1); if (d < bd) { bd = d; bp = p; } }
-      if (bp) sel.push(bp);
-    });
-    const n = fitConic(sel, e.m, 100);
-    if (n) e = n;
-    return sel.length;
-  };
-  refine(0.025); refine(0.015);
-  rays = castRays(e.m[0], e.m[1]);
-  refine(0.02); const nIn = refine(0.012);
-  if (nIn < 0.5 * NR) return { error: 'Außenkante des Doppelrings unklar' };
-
-  // Farben im Doppelring rundherum abtasten
-  const M = 720, lab = new Int8Array(M);
-  for (let i = 0; i < M; i++) {
-    const phi = (i / M) * 2 * Math.PI - Math.PI, P = ellAt(e, phi);
-    let nr = 0, ng = 0;
-    for (let f = 0.9; f <= 0.996; f += 0.006) {
-      const c = at(e.m[0] + (P[0] - e.m[0]) * f, e.m[1] + (P[1] - e.m[1]) * f);
-      if (c === 1) nr++; else if (c === 2) ng++;
-    }
-    lab[i] = nr >= 2 && nr > ng * 1.5 ? 1 : ng >= 2 && ng > nr * 1.5 ? 2 : 0;
-  }
-  let known = 0; for (let i = 0; i < M; i++) if (lab[i]) known++;
-  if (known < 0.6 * M) return { error: 'Doppelring zu schlecht sichtbar' };
-  // Lücken mit dem vorigen bekannten Wert füllen
-  let start = 0; while (!lab[start]) start++;
-  for (let n = 1, cur = lab[start]; n < M; n++) { const i = (start + n) % M; if (lab[i]) cur = lab[i]; else lab[i] = cur; }
-  // Läufe bilden (zirkulär), kurze Läufe weg
-  let s0 = 0; while (lab[s0] === lab[(s0 + M - 1) % M] && s0 < M) s0++;
-  if (s0 >= M) return { error: 'Keine Farbwechsel im Doppelring' };
-  let runs = [];
-  for (let n = 0; n < M; n++) {
-    const i = (s0 + n) % M;
-    if (runs.length && runs[runs.length - 1].l === lab[i]) runs[runs.length - 1].n++;
-    else runs.push({ l: lab[i], s: s0 + n, n: 1 });
-  }
-  // Kurze Läufe (Störungen) im Nachbarn aufgehen lassen, zuletzt so lange, bis höchstens 20 übrig sind
-  const dropRun = (i) => {
-    const p = runs[(i - 1 + runs.length) % runs.length], nx = runs[(i + 1) % runs.length];
-    if (p.l === nx.l && p !== nx) {
-      p.n += runs[i].n + nx.n;
-      const ni = (i + 1) % runs.length;
-      runs = runs.filter((_, q) => q !== i && q !== ni);
-    } else { p.n += runs[i].n; runs.splice(i, 1); }
-  };
-  for (let minLen = 2; minLen <= 6; minLen++) {
-    let i;
-    while (runs.length > 2 && (i = runs.findIndex(r => r.n < minLen)) >= 0) dropRun(i);
-  }
-  while (runs.length > 20) {
-    let i = 0;
-    runs.forEach((r, q) => { if (r.n < runs[i].n) i = q; });
-    if (runs[i].n > M / 40) break;
-    dropRun(i);
-  }
-  // Startindizes neu berechnen (der erste Lauf behält seinen Anfang)
-  { let pos = runs.length ? runs[0].s : 0; for (const r of runs) { r.s = pos; pos += r.n; } }
-  if (runs.length !== 20) return { error: `Statt 20 Feldern ${runs.length} gefunden` };
-  for (let i = 0; i < 20; i++) if (runs[i].l === runs[(i + 1) % 20].l) return { error: 'Farbfolge im Doppelring passt nicht' };
-  const phiOf = (idx) => (idx / M) * 2 * Math.PI - Math.PI;
-  // 20 = rotes Feld, das am ehesten nach oben zeigt (Winkel im Bild, y nach unten: oben = -90°)
-  let i20 = -1, bestUp = 1e9;
-  runs.forEach((r, i) => {
-    if (r.l !== 1) return;
-    const mid = ellAt(e, phiOf(r.s + r.n / 2));
-    const a = Math.atan2(mid[1] - e.m[1], mid[0] - e.m[0]);
-    const d = Math.abs(Math.atan2(Math.sin(a + Math.PI / 2), Math.cos(a + Math.PI / 2)));
-    if (d < bestUp) { bestUp = d; i20 = i; }
-  });
-  // Grenze am Ende von Lauf j (im Uhrzeigersinn) = Draht SEGMENTS[j] | SEGMENTS[j+1], Brettwinkel 81 - 18 j
-  const src2 = [], dst2 = [];
-  for (let j = 0; j < 20; j++) {
-    const r = runs[(i20 + j) % 20], P = ellAt(e, phiOf(r.s + r.n));
-    const a = rad2(81 - 18 * j);
-    src2.push([R.doubleOut * Math.cos(a), R.doubleOut * Math.sin(a)]);
-    dst2.push([(P[0] + 0.5) * k, (P[1] + 0.5) * k]);
-  }
-  let H = homographyLS(src2, dst2);
-  if (!H) return { error: 'Rechnung fehlgeschlagen' };
-  // Ausreißer (einzelne schlecht erkannte Drähte) entfernen und neu rechnen
-  let errs = src2.map((p, i) => { const q = applyH(H, p[0], p[1]); return Math.hypot(q[0] - dst2[i][0], q[1] - dst2[i][1]); });
-  const med = [...errs].sort((a, b) => a - b)[10];
-  const keep = errs.map(v => v <= Math.max(3 * med, 2 * k));
-  if (keep.filter(Boolean).length >= 12 && keep.some(v => !v)) {
-    const H2 = homographyLS(src2.filter((_, i) => keep[i]), dst2.filter((_, i) => keep[i]));
-    if (H2) { H = H2; errs = src2.map((p, i) => { const q = applyH(H, p[0], p[1]); return Math.hypot(q[0] - dst2[i][0], q[1] - dst2[i][1]); }); }
-  }
-  const sortedErr = [...errs].sort((a, b) => a - b), rms = sortedErr[10];
-  const points = calibBoardPoints().map(p => { const q = applyH(H, p[0], p[1]); return [q[0] / W0, q[1] / H0]; });
-  const radiusPx = Math.sqrt(e.area / Math.PI) * k;
-  return { points, err: rms, radiusPx, wires: dst2.map(p => [p[0] / W0, p[1] / H0]) };
-}
-const rad2 = (d) => d * Math.PI / 180;
-
-// Mehrere Kameras zusammenführen. Jede Kamera liefert die Spitze und die Pfeilachse, auf die
-// Scheibenebene umgerechnet. Die echte Spitze liegt auf jeder dieser Achsen; mit zwei oder mehr
-// Kameras aus verschiedenen Richtungen ist ihr Schnittpunkt viel genauer als jede einzelne Spitze.
 function combineDarts(events) {
   if (events.length === 1) return { pos: events[0].tip, method: '1 Kamera' };
+  const [e1, e2] = [...events].sort((a, b) => b.length - a.length);
   const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
-  const solve = (evs) => {
-    // min Σ wᵢ·(Abstand zur Achse i)² + λ·Σ |p − Spitzeᵢ|²  (λ klein: nur gegen fast parallele Achsen)
-    let a11 = 0, a12 = 0, a22 = 0, b1 = 0, b2 = 0;
-    const lam = 0.04;
-    for (const e of evs) {
-      let dx = e.far[0] - e.tip[0], dy = e.far[1] - e.tip[1];
-      const L = Math.hypot(dx, dy);
-      if (L > 4) {
-        dx /= L; dy /= L;
-        const nx = -dy, ny = dx, c = nx * e.tip[0] + ny * e.tip[1], w = Math.min(1, L / 25) * (e.rel ?? 1);
-        a11 += w * nx * nx; a12 += w * nx * ny; a22 += w * ny * ny; b1 += w * nx * c; b2 += w * ny * c;
-      }
-      a11 += lam; a22 += lam; b1 += lam * e.tip[0]; b2 += lam * e.tip[1];
-    }
-    const det = a11 * a22 - a12 * a12;
-    if (Math.abs(det) < 1e-9) return null;
-    return [(b1 * a22 - b2 * a12) / det, (a11 * b2 - a12 * b1) / det];
-  };
-  // größter Winkel zwischen den Achsen: nur dann lohnt der Schnittpunkt
-  const dirs = events.map(e => Math.atan2(e.far[1] - e.tip[1], e.far[0] - e.tip[0]));
-  let maxAng = 0;
-  for (let i = 0; i < dirs.length; i++) for (let j = i + 1; j < dirs.length; j++) {
-    let d = Math.abs(dirs[i] - dirs[j]) % Math.PI; d = Math.min(d, Math.PI - d); maxAng = Math.max(maxAng, d * 180 / Math.PI);
-  }
-  let evs = events.slice(), p = solve(evs);
-  // Ausreißer (Kamera hat einen anderen Pfeil oder Unsinn gesehen) entfernen
-  while (p && evs.length > 2) {
-    let worst = -1, wd = 0;
-    evs.forEach((e, i) => { const d = dist(p, e.tip); if (d > wd) { wd = d; worst = i; } });
-    if (wd < 30) break;
-    evs.splice(worst, 1); p = solve(evs);
-  }
-  const n = evs.length;
-  if (p && maxAng >= 15 && evs.every(e => dist(p, e.tip) < 35)) return { pos: p, method: `${n} Kameras` };
-  // Achsen fast parallel oder unstimmig: Spitzen mitteln, ohne Ausreißer
-  // gelernte Zuverlässigkeit und sichtbare Pfeillänge entscheiden, welcher Kamera man glaubt
-  const [e1, e2] = [...evs].sort((a, b) => b.length * (b.rel ?? 1) - a.length * (a.rel ?? 1));
+  const [inter, angle] = lineIntersection(e1.tip, e1.far, e2.tip, e2.far);
+  if (inter && angle >= 20 && dist(inter, e1.tip) < 35 && dist(inter, e2.tip) < 35)
+    return { pos: inter, method: 'Schnittpunkt' };
   if (dist(e1.tip, e2.tip) > 40) return { pos: e1.tip, method: 'beste Kamera' };
-  const m = [evs.reduce((s, e) => s + e.tip[0], 0) / n, evs.reduce((s, e) => s + e.tip[1], 0) / n];
-  return { pos: m, method: 'Mittelwert' };
+  return { pos: [(e1.tip[0] + e2.tip[0]) / 2, (e1.tip[1] + e2.tip[1]) / 2], method: 'Mittelwert' };
 }
 
 </script>
@@ -981,8 +469,7 @@ class Detector {
 
     let motion = 0;
     const T = this.cfg.motionT, roi = this.roi, prev = this.prev;
-    const gm = this.gainOf(gray, prev);   // Belichtung der Kamera schwankt: ausgleichen
-    for (let i = 0; i < n; i++) if (roi[i] && Math.abs(gray[i] - prev[i] * gm) > T) motion++;
+    for (let i = 0; i < n; i++) if (roi[i] && Math.abs(gray[i] - prev[i]) > T) motion++;
     this.prev = gray;
     const moving = motion > Math.max(25, 0.0012 * this.roiArea);
     if (moving) {
@@ -992,7 +479,7 @@ class Detector {
     } else this.stable++;
 
     if (!this.ref) {
-      if (this.stable >= this.cfg.stableFrames) { this.setRef(gray, true); this.inMotion = false; this.status = 'Bereit'; }
+      if (this.stable >= this.cfg.stableFrames) { this.setRef(gray); this.inMotion = false; this.status = 'Bereit'; }
       else this.status = 'Warte auf ruhiges Bild';
       return [];
     }
@@ -1008,61 +495,33 @@ class Detector {
     return [];
   }
 
-  // base = Bild der Scheibe ohne Pfeile (nach dem Ziehen), um herausfallende Pfeile zu erkennen
-  setRef(gray, empty) { this.ref = gray; this.refC = this.cur; if (empty) this.base = this.cur; }
-
-  // Helligkeitsfaktor zwischen zwei Bildern (Median der Verhältnisse im Scheibenbereich)
-  gainOf(a, b) {
-    const roi = this.roi, hist = new Uint32Array(201);
-    let cnt = 0;
-    for (let i = 0; i < a.length; i += 5) {
-      if (!roi[i] || b[i] < 28 || a[i] < 8) continue;
-      const q = a[i] / b[i];
-      if (q < 0.5 || q > 1.5) continue;
-      hist[Math.round((q - 0.5) * 200)]++; cnt++;
-    }
-    if (cnt < 200) return 1;
-    let acc = 0;
-    for (let k = 0; k <= 200; k++) { acc += hist[k]; if (acc >= cnt / 2) { const g = 0.5 + k / 200; return Math.abs(g - 1) < 0.015 ? 1 : g; } }
-    return 1;
-  }
+  setRef(gray) { this.ref = gray; this.refC = this.cur; }
   dartMin() { return Math.max(30, Math.round(0.0006 * this.roiArea)); }
 
   changeMask(restrict) {
     const { r, g, b } = this.cur, R0 = this.refC.r, G0 = this.refC.g, B0 = this.refC.b;
     const w = this.w, h = this.h, n = w * h, T = this.cfg.diffT, roi = this.roi;
-    const gr = this.gainOf(r, R0), gg = this.gainOf(g, G0), gb = this.gainOf(b, B0);
-    this.gains = [gr, gg, gb];
     let m = new Uint8Array(n);
     for (let i = 0; i < n; i++) {
       if (restrict && !roi[i]) continue;
-      const r0 = R0[i] * gr, g0 = G0[i] * gg, b0 = B0[i] * gb;
-      const d = Math.max(Math.abs(r[i] - r0), Math.abs(g[i] - g0), Math.abs(b[i] - b0));
-      if (d > T && !this.isShadow(r[i], g[i], b[i], r0, g0, b0)) m[i] = 1;
+      const d = Math.max(Math.abs(r[i] - R0[i]), Math.abs(g[i] - G0[i]), Math.abs(b[i] - B0[i]));
+      if (d > T) m[i] = 1;
     }
     const kc = Math.max(2, Math.round(w / 320));        // halbe Kernelbreite fürs Schließen
     m = erode(dilate(m, w, h, kc), w, h, kc);            // Lücken schließen
     return m;
   }
 
-  // Schatten: gleiche Farbe, nur dunkler (alle Kanäle um denselben Faktor)
-  isShadow(r, g, b, r0, g0, b0) {
-    if (r0 + g0 + b0 < 90) return false;
-    const kr = (r + 2) / (r0 + 2), kg = (g + 2) / (g0 + 2), kb = (b + 2) / (b0 + 2), k = (kr + kg + kb) / 3;
-    if (k < 0.3 || k > 0.93) return false;
-    return Math.max(Math.abs(kr - k), Math.abs(kg - k), Math.abs(kb - k)) / k < 0.09 + 5 / (Math.min(r0, g0, b0) + 8);
-  }
-
   analyze(gray, peak) {
     if (peak > this.cfg.handFrac * this.roiArea) {
-      this.setRef(gray, true); this.status = 'Hand erkannt – Pfeile ziehen';
+      this.setRef(gray); this.status = 'Hand erkannt – Pfeile ziehen';
       return [{ type: 'takeout' }];
     }
     const mRoi = this.changeMask(true);
     const changed = count(mRoi);
     if (changed < this.dartMin()) return [];
     if (changed > this.cfg.bigFrac * this.roiArea) {
-      this.setRef(gray, true); this.status = 'Große Veränderung – Pfeile gezogen?';
+      this.setRef(gray); this.status = 'Große Veränderung – Pfeile gezogen?';
       return [{ type: 'takeout' }];
     }
     // Der Pfeil ragt oft über die Scheibe hinaus: im ganzen Bild suchen
@@ -1071,46 +530,13 @@ class Detector {
     let best = -1;
     comps.forEach((c, i) => { if (c.inRoi >= this.dartMin() / 2 && (best < 0 || c.n > comps[best].n)) best = i; });
     if (best < 0) return [];
-    if (this.isRemoval(mRoi)) { this.setRef(gray); this.status = 'Pfeil entfernt'; return []; }
-    this._ids = new Set([best]);
-    const pts = this.mergeCorridor(comps, this.mergeCollinear(comps, best));
+    const pts = this.mergeCollinear(comps, best);
     const { tip, far, length } = this.estimateTip(pts);
     this.setRef(gray);
     const [tb, fb] = [applyH(this.H, tip[0], tip[1]), applyH(this.H, far[0], far[1])];
     this.last = { tip: [tip[0] / this.w, tip[1] / this.h], far: [far[0] / this.w, far[1] / this.h], t: Date.now() };
     this.status = 'Pfeil erkannt';
     return [{ type: 'dart', tip: tb, far: fb, length, area: pts.length / 2 }];
-  }
-
-  // Weitere Bruchstücke, die genau in Verlängerung der Pfeilachse liegen (z. B. der Schaft hinter
-  // einem schwarzen Feld, wenn nur der Flight gefunden wurde)
-  mergeCorridor(comps, pts) {
-    const N = pts.length / 2;
-    if (N < 6) return pts;
-    let mx = 0, my = 0;
-    for (let i = 0; i < N; i++) { mx += pts[2 * i]; my += pts[2 * i + 1]; }
-    mx /= N; my /= N;
-    let sxx = 0, syy = 0, sxy = 0;
-    for (let i = 0; i < N; i++) { const x = pts[2 * i] - mx, y = pts[2 * i + 1] - my; sxx += x * x; syy += y * y; sxy += x * y; }
-    const ang = 0.5 * Math.atan2(2 * sxy, sxx - syy), vx = Math.cos(ang), vy = Math.sin(ang);
-    let tLo = 1e9, tHi = -1e9;
-    for (let i = 0; i < N; i++) { const t = (pts[2 * i] - mx) * vx + (pts[2 * i + 1] - my) * vy; if (t < tLo) tLo = t; if (t > tHi) tHi = t; }
-    const len = Math.max(10, tHi - tLo), parts = [pts];
-    comps.forEach((c, i) => {
-      if (this._ids.has(i) || c.n < 6) return;
-      let inside = 0, k = 0;
-      const stp = Math.max(1, Math.floor(c.n / 200));
-      for (let j = 0; j < c.n; j += stp) {
-        const x = c.pts[2 * j] - mx, y = c.pts[2 * j + 1] - my, t = x * vx + y * vy, s = Math.abs(-x * vy + y * vx);
-        k++;
-        if (t > tLo - 1.2 * len && t < tHi + 1.2 * len && s < Math.max(4, 0.07 * Math.abs(t) + 3)) inside++;
-      }
-      if (inside >= 0.7 * k) { parts.push(c.pts); this._ids.add(i); }
-    });
-    if (parts.length === 1) return pts;
-    const total = parts.reduce((q, p) => q + p.length, 0), out = new Float32Array(total);
-    let o = 0; for (const p of parts) { out.set(p, o); o += p.length; }
-    return out;
   }
 
   // Bruchstücke eines Pfeils (z. B. schwarzer Schaft auf schwarzem Feld) zusammenführen
@@ -1130,57 +556,12 @@ class Detector {
       if (i === best || c.n < 8) return;
       const ox = c.sx / c.n - cx, oy = c.sy / c.n - cy, d = Math.hypot(ox, oy);
       if (d < 1e-6 || d > maxD) return;
-      if (Math.abs(ox * dx + oy * dy) / d >= cosTol) { parts.push(c.pts); this._ids.add(i); }
+      if (Math.abs(ox * dx + oy * dy) / d >= cosTol) parts.push(c.pts);
     });
     if (parts.length === 1) return seed.pts;
     const total = parts.reduce((s, p) => s + p.length, 0), out = new Float32Array(total);
     let o = 0; for (const p of parts) { out.set(p, o); o += p.length; }
     return out;
-  }
-
-  // Sieht der veränderte Bereich wieder aus wie die leere Scheibe? Dann wurde ein Pfeil entfernt.
-  isRemoval(mask) {
-    if (!this.base || this.base === this.refC) return false;
-    const { r, g, b } = this.cur, B = this.base, T = this.cfg.diffT;
-    let n = 0, same = 0;
-    for (let i = 0; i < mask.length; i++) {
-      if (!mask[i]) continue;
-      n++;
-      if (Math.max(Math.abs(r[i] - B.r[i]), Math.abs(g[i] - B.g[i]), Math.abs(b[i] - B.b[i])) < T) same++;
-    }
-    return n > 0 && same / n > 0.75;
-  }
-
-  // Die dünne Stahlspitze geht in der Maske oft verloren: entlang der Pfeilachse mit
-  // niedrigerer Schwelle weitersuchen, bis die Veränderung aufhört.
-  extendTip(tip, dir, length) {
-    if (!this.refC) return tip;
-    const { r, g, b } = this.cur, R0 = this.refC.r, G0 = this.refC.g, B0 = this.refC.b, w = this.w, h = this.h;
-    const T = this.cfg.diffT * 0.55, nx = -dir[1], ny = dir[0], [gr, gg, gb] = this.gains || [1, 1, 1];
-    const diffAt = (x, y) => {
-      const xi = Math.round(x), yi = Math.round(y);
-      if (xi < 0 || yi < 0 || xi >= w || yi >= h) return 0;
-      const i = yi * w + xi;
-      const r0 = R0[i] * gr, g0 = G0[i] * gg, b0 = B0[i] * gb;
-      if (this.isShadow(r[i], g[i], b[i], r0, g0, b0)) return 0;
-      return Math.max(Math.abs(r[i] - r0), Math.abs(g[i] - g0), Math.abs(b[i] - b0));
-    };
-    // Schwarzer Schaft auf schwarzem Feld ist unsichtbar: Lücken bis 40 % der Pfeillänge überbrücken,
-    // aber nur, wenn danach wieder ein zusammenhängendes Stück kommt.
-    const maxExt = Math.max(6, 0.8 * length), maxGap = Math.max(2, 0.25 * length), step = 0.5;
-    let lastHit = 0, gap = 0, run = 0, bigGap = false;
-    for (let t = step; t <= maxExt; t += step) {
-      const x = tip[0] + dir[0] * t, y = tip[1] + dir[1] * t;
-      let d = 0;
-      for (const o of [-1, -0.5, 0, 0.5, 1]) d = Math.max(d, diffAt(x + nx * o, y + ny * o));
-      if (d > T) {
-        run++;
-        if (gap > 2) bigGap = true;
-        gap = 0;
-        if (!bigGap || run >= 8) { lastHit = t; if (run >= 8) bigGap = false; }
-      } else { run = 0; if ((gap += step) > maxGap) break; }
-    }
-    return [tip[0] + dir[0] * lastHit, tip[1] + dir[1] * lastHit];
   }
 
   // Gerade durch die Pixel; Spitze = Ende, das (auf der Scheibe) dem Fußpunkt der Kamera näher ist
@@ -1215,9 +596,7 @@ class Detector {
     const tipT = loIsTip ? tLo : tHi, farT = loIsTip ? tHi : tLo;
     const near = s.filter((_, i) => Math.abs(t[i] - tipT) <= Math.max(3, 0.06 * length)).sort((a, b) => a - b);
     const off = near.length ? near[near.length >> 1] : 0;
-    const dir = loIsTip ? -1 : 1;
-    const ext = this.extendTip(at(tipT, off), [vx * dir, vy * dir], length);
-    return { tip: ext, far: at(farT), length };
+    return { tip: at(tipT, off), far: at(farT), length };
   }
 }
 
@@ -1296,53 +675,24 @@ function components(mask, w, h, roi) {
 </script>
 <script>
 /* ---- game.js ---- */
-// Spiellogik: X01 (301/501/701), Cricket, Around the Clock, Elimination.
-// Eine Aufnahme = bis zu 3 Pfeile. Der Zustand eines Spielers wird erst bei „Weiter“ übernommen,
-// so lassen sich Pfeile der laufenden Aufnahme jederzeit korrigieren.
+// X01-Spiellogik: 301/501/701, Double-In/-Out, Bust, Undo, Checkouts
 'use strict';
-
-const MODES = {
-  x01: { name: 'X01', short: (o) => String(o.start) },
-  cricket: { name: 'Cricket', short: () => 'Cricket' },
-  atc: { name: 'Around the Clock', short: () => 'Around the Clock' },
-  elim: { name: 'Elimination', short: (o) => 'Elimination ' + o.target }
-};
-const CRICKET_NUMS = [20, 19, 18, 17, 16, 15, 25];
 
 class Game {
   constructor(saved) {
     this.history = [];
-    if (saved && saved.players && saved.opts) Object.assign(this, saved, { history: [] });
-    else if (saved && saved.players && saved.start) {
-      // Spielstand der alten Version (nur X01) übernehmen
-      this.newGame(saved.players.map(p => p.name), { mode: 'x01', start: saved.start, doubleOut: saved.doubleOut, doubleIn: saved.doubleIn });
-    } else this.newGame(['Spieler 1'], { mode: 'x01', start: 501, doubleOut: true });
+    if (saved && saved.players) Object.assign(this, saved, { history: [] });
+    else this.newGame(['Spieler 1'], 501, true, false);
   }
 
-  newGame(names, opts = {}) {
+  newGame(names, start = 501, doubleOut = true, doubleIn = false) {
     names = names.map(n => String(n).trim().slice(0, 20)).filter(Boolean).slice(0, 8);
     if (!names.length) names = ['Spieler 1'];
-    const o = Object.assign({ mode: 'x01', start: 501, doubleOut: true, doubleIn: false, atcSteps: false, target: 301 }, opts);
-    o.start = +o.start; o.target = +o.target;
     Object.assign(this, {
-      opts: o, mode: o.mode,
-      players: names.map(n => ({ name: n, legs: 0, darts: 0, points: 0, last: null })),
-      cur: 0, visit: [], vstate: 'open', winner: null, legStarter: 0, msg: '', history: [], round: 1
+      start: +start, doubleOut: !!doubleOut, doubleIn: !!doubleIn,
+      players: names.map(n => ({ name: n, score: +start, darts: 0, points: 0, legs: 0, started: !doubleIn, last: null })),
+      cur: 0, visit: [], vstate: 'open', winner: null, legStarter: 0, msg: 'Neues Spiel', history: []
     });
-    this.resetPlayers();
-    this.msg = `${MODES[o.mode].name} – ${this.player().name} beginnt`;
-  }
-
-  resetPlayers() {
-    const o = this.opts;
-    for (const p of this.players) {
-      p.last = null;
-      if (this.mode === 'x01') { p.score = o.start; p.started = !o.doubleIn; }
-      else if (this.mode === 'elim') { p.score = 0; }
-      else if (this.mode === 'atc') { p.target = 1; }
-      else if (this.mode === 'cricket') { p.score = 0; p.marks = Object.fromEntries(CRICKET_NUMS.map(n => [n, 0])); }
-    }
-    this.round = 1;
   }
 
   data() { const { history, ...d } = this; return JSON.parse(JSON.stringify(d)); }
@@ -1353,166 +703,83 @@ class Game {
   }
 
   player() { return this.players[this.cur]; }
+  visitSum() { return this.visit.reduce((s, d) => s + (d.counts === false ? 0 : d.score), 0); }
+  remaining() { return this.vstate === 'bust' ? this.player().score : this.player().score - this.visitSum(); }
 
   addDart(dart, source = 'manuell', extra = {}) {
-    if (this.winner !== null) { this.msg = 'Spiel beendet – „Nächstes Leg“ tippen'; return null; }
+    if (this.winner !== null) { this.msg = 'Leg beendet – „Nächstes Leg“ tippen'; return null; }
     if (this.vstate !== 'open') { this.msg = 'Aufnahme voll – Pfeile ziehen oder „Weiter“'; return null; }
     this.snap();
     const d = { ...dart, source, ...extra };
     this.visit.push(d); this.evaluate(); return d;
   }
+
   editDart(i, dart) {
     if (i < 0 || i >= this.visit.length) return false;
-    this.snap(); this.visit[i] = { ...dart, source: 'korrigiert' }; this.evaluate(); return true;
+    this.snap(); this.visit[i] = { ...dart, source: 'korrigiert' };
+    this.winner = null; this.evaluate(); return true;
   }
+
   removeDart(i) {
     if (i < 0 || i >= this.visit.length) return false;
-    this.snap(); this.visit.splice(i, 1); this.evaluate(); return true;
+    this.snap(); this.visit.splice(i, 1); this.winner = null; this.evaluate(); return true;
   }
 
-  // ---------------------------------------------------------- Auswertung der laufenden Aufnahme
   evaluate() {
-    this.winner = null; this.vstate = 'open'; this.msg = '';
-    const r = this.live();
-    this.vstate = r.state;
-    if (r.state === 'won') this.winner = this.cur;
-    this.msg = r.msg || (this.visit.length >= 3 && r.state === 'full' ? 'Pfeile ziehen' : '');
+    const p = this.player();
+    let started = p.started;
+    for (const d of this.visit) { if (!started && d.mult === 2) started = true; d.counts = started; }
+    const rest = p.score - this.visitSum(), last = this.visit[this.visit.length - 1];
+    this.vstate = 'open'; this.winner = null;
+    if (!last) { this.msg = ''; return; }
+    if (rest < 0 || (this.doubleOut && rest === 1)) { this.vstate = 'bust'; this.msg = 'Überworfen!'; }
+    else if (rest === 0) {
+      if (this.doubleOut && last.mult !== 2) { this.vstate = 'bust'; this.msg = 'Überworfen – nicht mit Doppel beendet'; }
+      else { this.vstate = 'won'; this.winner = this.cur; this.msg = `${p.name} gewinnt das Leg!`; }
+    } else if (this.visit.length >= 3) { this.vstate = 'full'; this.msg = `${this.visitSum()} – Pfeile ziehen`; }
+    else this.msg = '';
   }
 
-  // Ergebnis der Aufnahme, ohne etwas zu übernehmen
-  live() {
-    const p = this.player(), v = this.visit, o = this.opts, n = v.length, last = v[n - 1];
-    const full = n >= 3 ? 'full' : 'open';
-    if (this.mode === 'x01') {
-      let started = p.started, sum = 0;
-      for (const d of v) { if (!started && d.mult === 2) started = true; d.counts = started; if (started) sum += d.score; }
-      const rest = p.score - sum;
-      if (!n) return { state: 'open', sum: 0, rest: p.score };
-      if (rest < 0 || (o.doubleOut && rest === 1)) return { state: 'bust', sum: 0, rest: p.score, msg: 'Überworfen!' };
-      if (rest === 0) {
-        if (o.doubleOut && last.mult !== 2) return { state: 'bust', sum: 0, rest: p.score, msg: 'Überworfen – nicht mit Doppel beendet' };
-        return { state: 'won', sum, rest: 0, msg: `${p.name} gewinnt!` };
-      }
-      return { state: full, sum, rest, msg: n >= 3 ? `${sum} Punkte` : '' };
-    }
-    if (this.mode === 'elim') {
-      const sum = v.reduce((s, d) => s + d.score, 0), total = p.score + sum;
-      v.forEach(d => { d.counts = true; });
-      if (!n) return { state: 'open', sum: 0, total: p.score };
-      if (total > o.target) return { state: 'bust', sum: 0, total: p.score, msg: 'Überworfen!' };
-      if (total === o.target) {
-        if (o.doubleOut && last.mult !== 2) return { state: 'bust', sum: 0, total: p.score, msg: 'Überworfen – nicht mit Doppel beendet' };
-        return { state: 'won', sum, total, msg: `${p.name} gewinnt!` };
-      }
-      const victims = this.players.filter((q, i) => i !== this.cur && q.score === total && total > 0).map(q => q.name);
-      return { state: full, sum, total, victims, msg: victims.length ? `${victims.join(' und ')} ${victims.length > 1 ? 'fliegen' : 'fliegt'} raus!` : (n >= 3 ? `${sum} Punkte` : '') };
-    }
-    if (this.mode === 'atc') {
-      let t = p.target, hits = 0;
-      for (const d of v) {
-        const hit = t <= 20 ? d.seg === t : d.seg === 25;
-        d.counts = hit;
-        if (!hit) continue;
-        hits++;
-        if (t === 21) { t = 22; break; }
-        t = Math.min(21, t + (o.atcSteps ? d.mult : 1));
-      }
-      if (t > 21) return { state: 'won', target: 21, hits, msg: `${p.name} gewinnt!` };
-      return { state: full, target: t, hits, msg: n >= 3 ? (hits ? `${hits} ${hits === 1 ? 'Treffer' : 'Treffer'}` : 'Kein Treffer') : '' };
-    }
-    if (this.mode === 'cricket') {
-      const marks = { ...p.marks }, others = this.players.filter((_, i) => i !== this.cur);
-      let pts = 0, mk = 0;
-      for (const d of v) {
-        const num = d.seg;
-        if (!(num in marks) || !d.mult) { d.counts = false; continue; }
-        d.counts = true;
-        let m = d.mult;
-        const need = Math.max(0, 3 - marks[num]), use = Math.min(m, need);
-        marks[num] += use; mk += m; m -= use;
-        if (m > 0 && others.some(q => q.marks[num] < 3)) { pts += m * num; marks[num] += m; }
-        else if (m > 0) marks[num] += m;
-      }
-      const score = p.score + pts;
-      const closedAll = CRICKET_NUMS.every(x => marks[x] >= 3);
-      if (closedAll && others.every(q => score >= q.score)) return { state: 'won', marks, pts, mk, score, msg: `${p.name} gewinnt!` };
-      return { state: full, marks, pts, mk, score, msg: n >= 3 ? (mk ? `${mk} Marks${pts ? ' · ' + pts + ' Punkte' : ''}` : 'Keine Marks') : '' };
-    }
-    return { state: full };
-  }
-
-  // Aufnahme übernehmen, nächster Spieler
   nextTurn() {
     if (this.winner !== null) return this.nextLeg();
     this.snap();
-    const p = this.player(), r = this.live(), bust = r.state === 'bust';
-    p.darts += 3;
-    let total = 0;
-    if (this.mode === 'x01') {
-      total = bust ? 0 : r.sum; p.score -= total; p.points += total;
-      if (this.visit.some(d => d.mult === 2 && d.counts)) p.started = true;
-    } else if (this.mode === 'elim') {
-      total = bust ? 0 : r.sum; p.score += total; p.points += total;
-      if (!bust && total) for (let i = 0; i < this.players.length; i++) if (i !== this.cur && this.players[i].score === p.score) this.players[i].score = 0;
-    } else if (this.mode === 'atc') {
-      total = r.hits; p.target = r.target; p.points += r.hits;
-    } else if (this.mode === 'cricket') {
-      total = r.pts; p.marks = r.marks; p.score = r.score; p.points += r.mk;
-    }
-    p.last = { total, bust, victims: r.victims || null };
+    const p = this.player(), bust = this.vstate === 'bust', total = bust ? 0 : this.visitSum();
+    p.score -= total; p.darts += 3; p.points += total;
+    if (this.visit.some(d => d.mult === 2 && d.counts)) p.started = true;
+    p.last = { total, bust };
     this.visit = []; this.vstate = 'open';
     this.cur = (this.cur + 1) % this.players.length;
-    if (this.cur === this.legStarter) this.round++;
-    this.msg = r.victims && r.victims.length && !bust ? `${r.victims.join(' und ')} zurück auf 0 · ${this.player().name} ist dran` : `${this.player().name} ist dran`;
-    return { total, bust, victims: r.victims || [] };
+    this.msg = `${this.player().name} ist dran`;
+    return { total, bust };
   }
 
   nextLeg() {
     this.snap();
-    if (this.winner !== null) { const w = this.players[this.winner]; w.legs++; w.darts += this.visit.length; }
-    this.resetPlayers();
+    if (this.winner !== null) {
+      const w = this.players[this.winner];
+      w.points += this.visitSum(); w.darts += this.visit.length; w.legs++;
+    }
+    for (const p of this.players) { p.score = this.start; p.started = !this.doubleIn; p.last = null; }
     this.legStarter = (this.legStarter + 1) % this.players.length;
     this.cur = this.legStarter; this.visit = []; this.vstate = 'open'; this.winner = null;
     this.msg = `Neues Leg – ${this.player().name} beginnt`;
     return true;
   }
 
-  // Ansage nach voller Aufnahme
-  callout() {
-    const r = this.live();
-    if (this.mode === 'x01' || this.mode === 'elim') return r.sum === 0 ? 'Keine Punkte' : String(r.sum);
-    if (this.mode === 'atc') return r.hits ? (r.target === 21 ? 'Jetzt Bull' : 'Weiter mit ' + r.target) : 'Kein Treffer';
-    if (this.mode === 'cricket') return r.mk ? r.mk + ' Marks' : 'Keine Marks';
-    return '';
-  }
-
-  // Alles, was die Anzeige braucht
   view() {
-    const r = this.live(), o = this.opts, dartsLeft = this.vstate === 'open' ? 3 - this.visit.length : 0;
-    const players = this.players.map((p, i) => {
-      const me = i === this.cur, base = { name: p.name, legs: p.legs, last: p.last, cur: me };
-      if (this.mode === 'x01') return { ...base, main: me ? r.rest : p.score, avg: p.darts ? p.points / p.darts * 3 : 0, started: p.started };
-      if (this.mode === 'elim') { const s = me ? r.total : p.score; return { ...base, main: s, rest: o.target - s, avg: p.darts ? p.points / p.darts * 3 : 0 }; }
-      if (this.mode === 'atc') { const t = me ? r.target : p.target; return { ...base, main: t > 20 ? 'Bull' : t, progress: (t - 1) / 21 }; }
-      if (this.mode === 'cricket') return { ...base, main: me ? r.score : p.score, marks: me ? r.marks : p.marks, mpr: p.darts ? p.points / p.darts * 3 : 0 };
-      return base;
-    });
-    let checkout = null;
-    if (this.vstate === 'open') {
-      if (this.mode === 'x01' && this.player().started) checkout = this.checkoutFor(r.rest, dartsLeft);
-      if (this.mode === 'elim') checkout = this.checkoutFor(o.target - r.total, dartsLeft);
-    }
-    const sum = this.mode === 'atc' ? r.hits : this.mode === 'cricket' ? r.mk : (this.vstate === 'bust' ? 0 : r.sum);
+    const dartsLeft = this.vstate === 'open' ? 3 - this.visit.length : 0;
     return {
-      mode: this.mode, opts: o, title: MODES[this.mode].short(o), players, cur: this.cur, visit: this.visit,
-      vstate: this.vstate, winner: this.winner, msg: this.msg, round: this.round,
-      visitSum: sum, sumLabel: this.mode === 'atc' ? 'Treffer' : this.mode === 'cricket' ? 'Marks' : 'Punkte',
-      target: this.mode === 'atc' ? r.target : null,
-      checkout, canUndo: this.history.length > 0
+      ...this.data(),
+      players: this.players.map((p, i) => ({
+        name: p.name, legs: p.legs, last: p.last, started: p.started,
+        score: i === this.cur ? this.remaining() : p.score,
+        avg: p.darts ? p.points / p.darts * 3 : 0
+      })),
+      visitSum: this.vstate === 'bust' ? 0 : this.visitSum(),
+      checkout: this.vstate === 'open' && this.player().started ? checkout(this.remaining(), dartsLeft, this.doubleOut) : null,
+      canUndo: this.history.length > 0
     };
   }
-
-  checkoutFor(rest, darts) { return checkout(rest, darts, this.opts.doubleOut); }
 }
 
 // ---------------------------------------------------------------- Checkouts
@@ -1701,9 +968,7 @@ const isIPad = /iPad/.test(navigator.userAgent) || (navigator.platform === 'MacI
 const defaultName = isIPad ? 'iPad' : /iPhone/.test(navigator.userAgent) ? 'iPhone' : 'Kamera';
 
 const S = Object.assign({ role: null, code: null, joinCode: '', name: defaultName, useCam: false, voice: true,
-  voiceEach: true, autoNext: true, sens: 24, res: '1920x1080', dev: '' }, LS.get('dc2_settings', {}));
-// Ab Version 3: standardmäßig 1080p, die Auswertung schneidet ohnehin nur die Scheibe aus
-if (!S.v3) { S.v3 = true; if (S.res === '1280x720') S.res = '1920x1080'; LS.set('dc2_settings', S); }
+  voiceEach: true, autoNext: true, pair: false, sens: 24, res: '1280x720', dev: '' }, LS.get('dc2_settings', {}));
 const saveS = () => LS.set('dc2_settings', S);
 let calib = LS.get('dc2_calib', null);
 const det = new Detector();
@@ -1716,8 +981,7 @@ let hostView = null;         // Spielstand, den die Kamera von der Anzeige bekom
 
 const video = $('video'), overlay = $('overlay'), octx = overlay.getContext('2d');
 const proc = document.createElement('canvas'), pctx = proc.getContext('2d', { willReadFrequently: true });
-const PROC_PIX = 640 * 1000;   // höchstens so viele Pixel pro Bild auswerten
-let procKey = '', procCrop = { x: 0, y: 0, w: 1, h: 1 };
+const PROC_W = 960;
 let stream = null, camOn = false, loopOn = false, fps = 0, frameTimes = [], wakeLock = null;
 
 // ------------------------------------------------------------------ Hilfen
@@ -1797,41 +1061,10 @@ async function runLoop() {
 function grabAndProcess() {
   const vw = video.videoWidth, vh = video.videoHeight;
   if (!vw || video.readyState < 2) return;
-  const key = vw + 'x' + vh + JSON.stringify(calib);
-  if (key !== procKey) { procKey = key; setupCrop(vw, vh); }
-  const c = procCrop, sx = c.x * vw, sy = c.y * vh, sw = c.w * vw, sh = c.h * vh;
-  const sc = Math.min(1, Math.sqrt(PROC_PIX / (sw * sh)));
-  const pw = Math.round(sw * sc), ph = Math.round(sh * sc);
+  const pw = Math.min(PROC_W, vw), ph = Math.round(vh * pw / vw);
   if (proc.width !== pw || proc.height !== ph) { proc.width = pw; proc.height = ph; }
-  pctx.drawImage(video, sx, sy, sw, sh, 0, 0, pw, ph);
+  pctx.drawImage(video, 0, 0, pw, ph);
   feed(pctx.getImageData(0, 0, pw, ph));
-}
-
-// Nur den Bereich um die Scheibe auswerten: mehr Pixel auf der Scheibe, schneller
-function setupCrop(vw, vh) {
-  procCrop = { x: 0, y: 0, w: 1, h: 1 };
-  if (calib && calib.points && Math.abs(vw / vh - (calib.aspect || vw / vh)) < 0.05) {
-    const H = homography(calibBoardPoints(), calib.points.map(p => [p[0] * vw, p[1] * vh]));
-    if (H) {
-      let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, ok = true;
-      for (let a = 0; a < 360; a += 10) {
-        const bx = 330 * Math.cos(rad(a)), by = 330 * Math.sin(rad(a)), wv = H[6] * bx + H[7] * by + H[8];
-        if (!(wv > 0) && !(wv < 0)) { ok = false; break; }
-        const [x, y] = applyH(H, bx, by);
-        x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
-      }
-      // Punkte hinter der Kamera erkennt man an einer Ellipse, die das Bild sprengt: dann ganzes Bild
-      const c0 = applyH(H, 0, 0), sgn = H[6] * 0 + H[7] * 0 + H[8];
-      for (let a = 0; a < 360 && ok; a += 10) { const bx = 330 * Math.cos(rad(a)), by = 330 * Math.sin(rad(a)); if ((H[6] * bx + H[7] * by + H[8]) * sgn <= 0) ok = false; }
-      if (ok && c0) {
-        x0 = Math.max(0, Math.floor(x0)); y0 = Math.max(0, Math.floor(y0)); x1 = Math.min(vw, Math.ceil(x1)); y1 = Math.min(vh, Math.ceil(y1));
-        if (x1 - x0 > 50 && y1 - y0 > 50) procCrop = { x: x0 / vw, y: y0 / vh, w: (x1 - x0) / vw, h: (y1 - y0) / vh };
-      }
-    }
-  }
-  const c = procCrop;
-  det.setCalibration(calib && calib.points ? { points: calib.points.map(p => [(p[0] - c.x) / c.w, (p[1] - c.y) / c.h]), aspect: (c.w * vw) / (c.h * vh) } : calib);
-  if (calib && calib.aspect && Math.abs(vw / vh - calib.aspect) >= 0.05) det.setCalibration(calib);   // Ausrichtung falsch: Hinweis bleibt
 }
 
 function feed(img) {
@@ -1880,69 +1113,11 @@ const fusion = {
     this.cancel();
     const evs = this.pending; this.pending = [];
     if (!evs.length) return;
-    // Gelernte Korrektur je Kamera anwenden, dann zusammenführen
-    const adj = evs.map(e => { const k = camKey(e.cam), b = learn.bias(k); return { ...e, key: k, rel: learn.rel(k), tip: [e.tip[0] + b[0], e.tip[1] + b[1]], far: [e.far[0] + b[0], e.far[1] + b[1]] }; });
-    const r = combineDarts(adj);
+    const r = combineDarts(evs);
     const d = scorePoint(r.pos[0], r.pos[1]);
-    const cams = adj.map(e => ({ k: e.key, tip: [+e.tip[0].toFixed(1), +e.tip[1].toFixed(1)] }));
-    addDart(d, 'Kamera', { pos: [+r.pos[0].toFixed(1), +r.pos[1].toFixed(1)], method: r.method, cams });
+    addDart(d, 'Kamera', { pos: [+r.pos[0].toFixed(1), +r.pos[1].toFixed(1)], method: r.method });
   }
 };
-
-const camKey = (cam) => cam === 'local' ? 'Dieses Gerät' : ((remotes.get(cam) || {}).name || 'Kamera');
-
-// ------------------------------------------------------------- Lernen aus Korrekturen
-// Korrigierst du einen erkannten Pfeil, merkt sich die App für jede beteiligte Kamera, wie weit
-// sie danebenlag (Richtung und Abstand bis ins richtige Feld) und wie oft sie richtig war.
-// Ein gleichbleibender Versatz wird danach automatisch ausgeglichen, unzuverlässige Kameras zählen weniger.
-const learn = {
-  data: LS.get('dc2_learn', {}),
-  save() { LS.set('dc2_learn', this.data); },
-  cam(k) { return this.data[k] || (this.data[k] = { n: 0, ok: 0, off: [] }); },
-  bias(k) {
-    const c = this.data[k];
-    if (!c || c.off.length < 3) return [0, 0];
-    const med = (a) => { const b = [...a].sort((x, y) => x - y); return b[b.length >> 1]; };
-    const mx = med(c.off.map(o => o[0])), my = med(c.off.map(o => o[1])), m = Math.hypot(mx, my);
-    // nur übernehmen, wenn die Korrekturen in dieselbe Richtung zeigen
-    const agree = c.off.filter(o => o[0] * mx + o[1] * my > 0).length / c.off.length;
-    if (m < 1 || agree < 0.6) return [0, 0];
-    const f = Math.min(1, 15 / m) * 0.8;
-    return [mx * f, my * f];
-  },
-  rel(k) { const c = this.data[k]; return c ? (c.ok + 2) / (c.n + 2) : 1; },
-  // Pfeil d (mit Kameradaten) wurde zu nd korrigiert
-  record(d, nd) {
-    if (!d || !d.cams || !d.cams.length) return;
-    for (const c of d.cams) {
-      const e = this.cam(c.k), b = this.bias(c.k), raw = [c.tip[0] - b[0], c.tip[1] - b[1]];
-      e.n++;
-      if (scorePoint(c.tip[0], c.tip[1]).label === nd.label) { e.ok++; continue; }
-      const q = nearestInField(raw, nd);
-      if (q && Math.hypot(q[0] - raw[0], q[1] - raw[1]) < 40) { e.off.push([+(q[0] - raw[0]).toFixed(1), +(q[1] - raw[1]).toFixed(1)]); if (e.off.length > 25) e.off.shift(); }
-    }
-    this.save();
-  },
-  reset() { this.data = {}; this.save(); }
-};
-
-// Nächster Punkt im Feld des Pfeils nd (mit kleinem Sicherheitsabstand zum Draht)
-function nearestInField(p, nd) {
-  const r = Math.hypot(p[0], p[1]), a = Math.atan2(p[1], p[0]);
-  const at = (rr, aa) => [rr * Math.cos(aa), rr * Math.sin(aa)];
-  const clampR = (lo, hi) => Math.min(hi - 1.5, Math.max(lo + 1.5, r));
-  if (nd.seg === 0) return r > 172 ? p : at(173, a);
-  if (nd.seg === 25) return nd.mult === 2 ? (r < 4.5 ? p : at(4.5, a)) : at(clampR(R.bullIn, R.bullOut), a);
-  const i = SEGMENTS.indexOf(nd.seg), mid = (90 - i * 18) * Math.PI / 180, half = 7.5 * Math.PI / 180;
-  let da = Math.atan2(Math.sin(a - mid), Math.cos(a - mid));
-  da = Math.max(-half, Math.min(half, da));
-  const ang = mid + da;
-  let rr;
-  if (nd.mult === 3) rr = clampR(R.tripleIn, R.tripleOut);
-  else if (nd.mult === 2) rr = clampR(R.doubleIn, R.doubleOut);
-  else { const a1 = clampR(R.bullOut, R.tripleIn), a2 = clampR(R.tripleOut, R.doubleIn); rr = Math.abs(a1 - r) < Math.abs(a2 - r) ? a1 : a2; }
-  return at(rr, ang);
-}
 
 let flashIndex = -1;
 function addDart(d, source, extra) {
@@ -1953,7 +1128,7 @@ function addDart(d, source, extra) {
   if (S.voiceEach) parts.push(spoken(d));
   if (game.vstate === 'bust') parts.push('Überworfen');
   else if (game.vstate === 'won') parts.push('Game shot');
-  else if (game.vstate === 'full' && S.voice) parts.push(game.callout());
+  else if (game.vstate === 'full' && S.voice) parts.push(game.visitSum() === 0 ? 'Keine Punkte' : String(game.visitSum()));
   say(parts.join('. '));
   changed();
 }
@@ -1963,8 +1138,7 @@ function nextTurn(auto) {
   if (game.winner !== null) { game.nextLeg(); say(game.players.length > 1 ? game.player().name + ' beginnt' : ''); changed(); return; }
   const r = game.nextTurn();
   const parts = [];
-  if (wasOpen && S.voice && (game.mode === 'x01' || game.mode === 'elim')) parts.push(r.total === 0 ? 'Keine Punkte' : String(r.total));
-  if (r.victims && r.victims.length) parts.push(r.victims.join(' und ') + ' zurück auf null');
+  if (wasOpen && S.voice) parts.push(r.total === 0 ? 'Keine Punkte' : String(r.total));
   if (game.players.length > 1 && S.voice) parts.push(game.player().name);
   if (parts.length) say(parts.join('. '));
   changed();
@@ -1978,12 +1152,12 @@ function onTakeout() {
 function changed() {
   LS.set('dc2_game', game.data());
   render();
-  if (S.role === 'host' && link) link.broadcast(stateMsg());
+  if (S.role !== 'cam' && link) link.broadcast(stateMsg());
 }
 
 function stateMsg() {
   const v = game.view(), last = game.visit[game.visit.length - 1];
-  return { t: 'state', name: game.player().name, score: v.players[v.cur].main, last: last ? last.label : null, sum: v.visitSum, vstate: v.vstate };
+  return { t: 'state', name: game.player().name, score: v.players[v.cur].score, last: last ? last.label : null, sum: v.visitSum, vstate: v.vstate };
 }
 
 // ------------------------------------------------------------- Rollen
@@ -1998,30 +1172,37 @@ async function startRole(role) {
     document.body.classList.add('showcam');
     await startCamera();
     link = new ClientLink(S.joinCode, {
-      status: (ok, txt) => { const p = $('camPill'); p.className = 'chip ' + (ok ? 'ok' : 'err'); p.innerHTML = '<i></i>' + esc(txt); },
+      status: (ok, txt) => { const p = $('camPill'); p.className = 'pill ' + (ok ? 'ok' : 'err'); p.innerHTML = '<i></i>' + esc(txt); },
       message: (m) => { if (m && m.t === 'state') { hostView = m; renderHud(); } }
     });
     link.start().catch(err => toast(err.message));
   } else {
     $('board').classList.remove('hidden'); $('camScreen').classList.add('hidden');
     document.body.classList.remove('showcam');
-    if (role === 'host') {
-      if (!S.code) { S.code = String(Math.floor(100000 + Math.random() * 900000)); saveS(); }
-      showHostCode();
-      link = new HostLink(S.code, {
-        status: (txt) => { $('linkState').textContent = txt; },
-        peers: () => render(),
-        gone: (id) => { remotes.delete(id); render(); },
-        message: onRemote
-      });
-      link.start().catch(err => { $('linkState').textContent = err.message; });
-      if (S.useCam) await startCamera(); else stopCamera();
-    } else {
-      $('hostCode').classList.add('hidden');
-      await startCamera();
-    }
+    if (role === 'host' || S.pair) startHostLink(); else stopHostLink();
+    if (role === 'host' && !S.useCam) stopCamera(); else await startCamera();
   }
   render();
+}
+
+// Andere Geräte als Kameras annehmen (Rolle „Anzeige“ oder „Alles auf diesem Gerät“ mit Kopplung)
+function startHostLink() {
+  if (link) return;
+  if (!S.code) { S.code = String(Math.floor(100000 + Math.random() * 900000)); saveS(); }
+  $('hostCode').classList.remove('hidden'); $('codeTxt').textContent = S.code;
+  link = new HostLink(S.code, {
+    status: (txt) => { $('linkState').textContent = txt; },
+    peers: () => render(),
+    gone: (id) => { remotes.delete(id); render(); },
+    message: onRemote
+  });
+  link.start().catch(err => { $('linkState').textContent = err.message; });
+}
+
+function stopHostLink() {
+  if (link) { link.close(); link = null; }
+  remotes.clear();
+  $('hostCode').classList.add('hidden');
 }
 
 function onRemote(id, m) {
@@ -2037,19 +1218,6 @@ function onRemote(id, m) {
   if (link) link.broadcast(stateMsg());
 }
 
-// Kopplungs-Karte mit QR-Code (Link öffnet die App direkt als Kamera mit diesem Code)
-const QR_URL = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js';
-function showHostCode() {
-  $('hostCode').classList.remove('hidden'); $('codeTxt').textContent = S.code;
-  $('hostCode').classList.toggle('mini', !!S.hcMini);
-  $('hcToggle').textContent = S.hcMini ? 'QR-Code' : 'Ausblenden';
-  if (S.hcMini || $('qr').dataset.code === S.code) return;
-  const url = location.origin + location.pathname + '?join=' + S.code;
-  const draw = () => { try { const q = qrcode(0, 'M'); q.addData(url); q.make(); $('qr').innerHTML = q.createSvgTag(4, 0); $('qr').dataset.code = S.code; } catch (e) { /* ohne QR */ } };
-  if (window.qrcode) draw();
-  else { const sc = document.createElement('script'); sc.src = QR_URL; sc.onload = draw; document.head.appendChild(sc); }
-}
-
 // Kamera meldet ihren Zustand jede Sekunde an die Anzeige
 setInterval(() => {
   if (S.role === 'cam' && link) {
@@ -2061,15 +1229,16 @@ setInterval(() => {
 // ------------------------------------------------------------- Darstellung
 function camPill(name, ready, txt, f) {
   const cls = ready ? 'ok' : txt === 'Offline' ? 'err' : 'warn';
-  return `<span class="chip ${cls}" title="${esc(txt)}"><i></i>${esc(name)}: ${esc(ready ? 'bereit · ' + Math.round(f) + ' fps' : txt)}</span>`;
+  return `<span class="pill ${cls}" title="${esc(txt)}"><i></i>${esc(name)}: ${esc(ready ? 'bereit · ' + Math.round(f) + ' fps' : txt)}</span>`;
 }
 
 function renderPills() {
   let h = '';
-  if (localCamActive()) h += camPill('Dieses Gerät', det.ready, det.status, fps);
+  if (localCamActive()) h += camPill('Kamera', det.ready, det.status, fps);
   const now = Date.now();
   for (const r of remotes.values()) h += camPill(r.name, r.ready && now - r.seen < 3500, now - r.seen < 3500 ? r.text : 'Offline', r.fps);
-  if (!h) h = S.role === 'host' ? '<span class="chip warn"><i></i>Noch keine Kamera gekoppelt</span>' : '';
+  if (!h) h = S.role === 'host' ? '<span class="pill warn"><i></i>Noch keine Kamera gekoppelt</span>' : '';
+  else if (S.role === 'solo' && link && !remotes.size) h += ' <span class="pill warn"><i></i>Noch keine weitere Kamera gekoppelt</span>';
   $('pills').innerHTML = h;
 }
 
@@ -2078,88 +1247,47 @@ function renderHud() {
   if (hostView) { $('hudName').textContent = hostView.name; $('hudScore').textContent = hostView.score; if (hostView.last) $('hudLast').textContent = hostView.last; else $('hudLast').textContent = '–'; }
 }
 
-const MARK_SVG = [
-  '',
-  '<svg class="mk" viewBox="0 0 26 26"><path d="M7 19L19 7"/></svg>',
-  '<svg class="mk" viewBox="0 0 26 26"><path d="M7 19L19 7M7 7l12 12"/></svg>',
-  '<svg class="mk c" viewBox="0 0 26 26"><circle cx="13" cy="13" r="10"/><path d="M8 18L18 8M8 8l10 10"/></svg>'
-];
-
 function render() {
   if (!S.role || S.role === 'cam') return;
   renderPills();
-  const v = game.view(), cp = v.players[v.cur];
-  $('gameTitle').textContent = v.title;
-  $('gameSub').textContent = v.winner !== null ? 'Leg beendet' : `Runde ${v.round}` + (v.players.length > 1 ? ` · ${cp.name}` : '');
-  const lastTxt = (p) => !p.last ? '' : p.last.bust ? '<span class="bad">zuletzt überworfen</span>' : `<span>zuletzt ${p.last.total}${v.mode === 'atc' ? ' Treffer' : ''}</span>`;
-  const legs = (p) => v.players.length > 1 || p.legs ? `<span class="legs">Legs ${p.legs}</span>` : '';
-  let html = '';
-  if (v.mode === 'cricket') {
-    const nums = [20, 19, 18, 17, 16, 15, 25];
-    html = `<div class="cric"><table><thead><tr><th style="width:52px"></th>${v.players.map((p, i) => `<th class="${i === v.cur ? 'cur' : ''}">${esc(p.name)}<span class="s">${p.main}</span></th>`).join('')}</tr></thead><tbody>` +
-      nums.map(n => {
-        const dead = v.players.every(p => p.marks[n] >= 3);
-        return `<tr><td class="n ${dead ? 'dead' : ''}">${n === 25 ? 'B' : n}</td>${v.players.map((p, i) => `<td class="${i === v.cur ? 'cur' : ''}">${MARK_SVG[Math.min(3, p.marks[n])]}</td>`).join('')}</tr>`;
-      }).join('') + `</tbody></table></div>`;
-  } else {
-    html = v.players.map((p, i) => {
-      let main = `<div class="sc num">${p.main}</div>`, meta = '';
-      if (v.mode === 'x01') meta = `<span>Ø ${p.avg.toFixed(1)}</span>${lastTxt(p)}${p.started ? '' : '<span class="bad">braucht Double-In</span>'}`;
-      if (v.mode === 'elim') { main = `<div class="sc num">${p.main}<small>/ ${v.opts.target}</small></div>`; meta = `<span>noch ${p.rest}</span><span>Ø ${p.avg.toFixed(1)}</span>${lastTxt(p)}`; }
-      if (v.mode === 'atc') { main = `<div class="sc num">${p.main}${p.main === 'Bull' ? '' : '<small>Ziel</small>'}</div><div class="bar"><i style="width:${Math.round(p.progress * 100)}%"></i></div>`; meta = lastTxt(p); }
-      return `<div class="pl ${i === v.cur ? 'cur' : ''}"><div class="nm"><span>${esc(p.name)}</span>${legs(p)}</div>${main}<div class="meta">${meta}</div></div>`;
-    }).join('');
-  }
-  $('players').innerHTML = html;
-  $('players').classList.toggle('many', v.mode !== 'cricket' && v.players.length > 2);
-  $('turnName').textContent = v.winner !== null ? '🏆 ' + v.players[v.winner].name : cp.name;
+  const v = game.view();
+  $('players').innerHTML = v.players.map((p, i) => {
+    const last = p.last ? (p.last.bust ? '<span class="bust">zuletzt überworfen</span>' : `<span>zuletzt ${p.last.total}</span>`) : '';
+    return `<div class="pl ${i === v.cur ? 'cur' : ''}"><div class="nm"><span>${esc(p.name)}</span><span class="mute">Legs ${p.legs}</span></div>
+      <div class="sc">${p.score}</div><div class="meta"><span>Ø ${p.avg.toFixed(1)}</span>${last}${p.started ? '' : '<span>wartet auf Double-In</span>'}</div></div>`;
+  }).join('');
   let s = '';
   for (let i = 0; i < 3; i++) {
     const d = v.visit[i];
-    if (d) {
-      const cls = d.score === 0 ? 'miss' : (v.mode === 'atc' || v.mode === 'cricket') && d.counts ? 'hit' : '';
-      s += `<button class="slot ${cls} ${i === flashIndex ? 'new' : ''}" data-i="${i}"><span class="l">${esc(d.label)}</span><span class="s">${esc(d.source)}${d.method ? ' · ' + esc(d.method) : ''}</span></button>`;
-    } else s += `<div class="slot empty"><span class="l">–</span><span class="s">Pfeil ${i + 1}</span></div>`;
+    s += d ? `<button class="slot ${i === flashIndex ? 'new' : ''}" data-i="${i}"><span class="l">${esc(d.label)}</span><span class="s">${esc(d.source)}${d.method ? ' · ' + esc(d.method) : ''}</span></button>`
+           : `<div class="slot empty"><span class="l">–</span><span class="s">Pfeil ${i + 1}</span></div>`;
   }
   flashIndex = -1;
   $('slots').innerHTML = s;
   $('slots').querySelectorAll('[data-i]').forEach(b => b.onclick = () => openKeypad(+b.dataset.i));
   $('vsum').textContent = v.visitSum;
-  $('sumLbl').textContent = v.sumLabel;
   const msg = $('msg'); msg.textContent = v.msg || '';
-  msg.className = v.vstate === 'bust' ? 'bust' : v.vstate === 'won' ? 'won' : /fliegt|fliegen|zurück/.test(v.msg || '') ? 'hot' : '';
-  $('checkout').innerHTML = v.checkout ? '<span class="tag">Checkout</span>' + v.checkout.map(c => `<span class="d">${esc(c)}</span>`).join('')
-    : v.mode === 'atc' && v.vstate === 'open' ? `<span class="tag">Ziel</span><span class="d">${v.target > 20 ? 'Bull' : v.target}</span>` : '';
+  msg.className = v.vstate === 'bust' ? 'bust' : v.vstate === 'won' ? 'won' : '';
+  $('checkout').textContent = v.checkout ? 'Checkout: ' + v.checkout.join(' · ') : '';
   $('nextBtn').textContent = v.winner !== null ? 'Nächstes Leg' : 'Weiter';
   $('undoBtn').disabled = !v.canUndo;
-  // Scheibe: Treffer und Ziele
   const hits = v.visit.filter(d => d.pos);
   $('hits').innerHTML = hits.map((d, i) => `<circle class="hit ${i === hits.length - 1 ? 'last' : ''}" cx="${d.pos[0]}" cy="${-d.pos[1]}" r="7"/>`).join('');
-  let glow = [];
-  if (v.mode === 'atc' && v.target) glow = [v.target > 20 ? 25 : v.target];
-  if (v.mode === 'cricket') glow = [20, 19, 18, 17, 16, 15, 25].filter(n => cp.marks[n] < 3);
-  $('glow').innerHTML = glow.map(n => n === 25 ? `<circle class="glow" r="${R.bullOut + 2}"/>` : segPath(n)).join('');
-}
-
-function segPath(num) {
-  const i = SEGMENTS.indexOf(num), a1 = (90 - i * 18 - 9) * Math.PI / 180, a2 = (90 - i * 18 + 9) * Math.PI / 180, r1 = R.bullOut, r2 = R.doubleOut;
-  const P = (r, a) => `${(r * Math.cos(a)).toFixed(1)},${(-r * Math.sin(a)).toFixed(1)}`;
-  return `<path class="glow" d="M${P(r1, a1)} L${P(r2, a1)} A${r2},${r2} 0 0 0 ${P(r2, a2)} L${P(r1, a2)} A${r1},${r1} 0 0 1 ${P(r1, a1)} Z"/>`;
 }
 
 function boardSVG() {
   const rad = (d) => d * Math.PI / 180, pt = (r, a) => `${(r * Math.cos(rad(a))).toFixed(2)},${(-r * Math.sin(rad(a))).toFixed(2)}`;
-  const ring = (r1, r2, a1, a2, fill) => `<path d="M${pt(r1, a1)} L${pt(r2, a1)} A${r2},${r2} 0 0 0 ${pt(r2, a2)} L${pt(r1, a2)} A${r1},${r1} 0 0 1 ${pt(r1, a1)} Z" fill="${fill}" stroke="#8e8e93" stroke-width=".6"/>`;
-  let s = '<circle r="226" fill="#1c1c1e"/><circle r="170" fill="#111"/>';
+  const ring = (r1, r2, a1, a2, fill) => `<path d="M${pt(r1, a1)} L${pt(r2, a1)} A${r2},${r2} 0 0 0 ${pt(r2, a2)} L${pt(r1, a2)} A${r1},${r1} 0 0 1 ${pt(r1, a1)} Z" fill="${fill}" stroke="#a7b1aa" stroke-width=".6"/>`;
+  let s = '<circle r="226" fill="#101614"/><circle r="170" fill="#111"/>';
   SEGMENTS.forEach((num, i) => {
     const a1 = 90 - i * 18 - 9, a2 = a1 + 18, dark = i % 2 === 0;
-    const base = dark ? '#1a1a1a' : '#f2e6c9', col = dark ? '#ff453a' : '#30d158';
+    const base = dark ? '#191919' : '#f1e4c6', col = dark ? '#e0463a' : '#22a559';
     s += ring(R.bullOut, R.tripleIn, a1, a2, base) + ring(R.tripleIn, R.tripleOut, a1, a2, col) +
          ring(R.tripleOut, R.doubleIn, a1, a2, base) + ring(R.doubleIn, R.doubleOut, a1, a2, col);
     const [x, y] = pt(197, 90 - i * 18).split(',');
-    s += `<text x="${x}" y="${y}" fill="#f2f2f7" font-size="22" font-weight="600" font-family="-apple-system,system-ui" text-anchor="middle" dominant-baseline="central">${num}</text>`;
+    s += `<text x="${x}" y="${y}" fill="#eef3ef" font-size="23" font-weight="700" text-anchor="middle" dominant-baseline="central">${num}</text>`;
   });
-  return s + `<circle r="${R.bullOut}" fill="#30d158" stroke="#8e8e93" stroke-width=".6"/><circle r="${R.bullIn}" fill="#ff453a" stroke="#8e8e93" stroke-width=".6"/><g id="glow"></g><g id="hits"></g>`;
+  return s + `<circle r="${R.bullOut}" fill="#22a559" stroke="#a7b1aa" stroke-width=".6"/><circle r="${R.bullIn}" fill="#e0463a" stroke="#a7b1aa" stroke-width=".6"/><g id="hits"></g>`;
 }
 $('svgBoard').innerHTML = boardSVG();
 $('svgBoard').addEventListener('click', (e) => {
@@ -2170,7 +1298,7 @@ $('svgBoard').addEventListener('click', (e) => {
 
 // ------------------------------------------------------- Kamerabild-Overlay
 function contentRect() {
-  const W = overlay.clientWidth || window.innerWidth, H = overlay.clientHeight || window.innerHeight, vw = video.videoWidth || 16, vh = video.videoHeight || 9;
+  const W = window.innerWidth, H = window.innerHeight, vw = video.videoWidth || 16, vh = video.videoHeight || 9;
   const s = Math.min(W / vw, H / vh), dw = vw * s, dh = vh * s;
   return { W, H, ox: (W - dw) / 2, oy: (H - dh) / 2, dw, dh, s, vw, vh };
 }
@@ -2207,8 +1335,7 @@ function drawOverlay() {
     }
   }
   if (det.last && Date.now() - det.last.t < 8000 && !editPts) {
-    const U = (q) => P([procCrop.x + q[0] * procCrop.w, procCrop.y + q[1] * procCrop.h]);
-    const [tx, ty] = U(det.last.tip), [fx, fy] = U(det.last.far);
+    const [tx, ty] = P(det.last.tip), [fx, fy] = P(det.last.far);
     octx.strokeStyle = '#f3c14b'; octx.lineWidth = 3;
     octx.beginPath(); octx.moveTo(tx, ty); octx.lineTo(fx, fy); octx.stroke();
     octx.beginPath(); octx.arc(tx, ty, 9, 0, 7); octx.stroke();
@@ -2223,7 +1350,7 @@ function drawOverlay() {
   });
 }
 const rad = (d) => d * Math.PI / 180;
-window.addEventListener('resize', () => { if (editPts) setCalH(); drawOverlay(); });
+window.addEventListener('resize', () => drawOverlay());
 
 // ------------------------------------------------------------- Kalibrieren
 function defaultPts() {
@@ -2237,56 +1364,12 @@ function enterCalib() {
   activePt = 0;
   document.body.classList.add('calibrating', 'showcam');
   $('calib').classList.remove('hidden'); $('board').classList.add('hidden'); $('camScreen').classList.add('hidden');
-  setCalH(); renderCalPts(); drawOverlay();
-  if (!(calib && calib.points)) autoCalib();
-  else calMsg('Liegt das grüne Netz nicht auf den Drähten? Tippe auf „Automatisch“.');
-}
-
-// Kamerabild nur im freien Bereich über dem Bedienfeld zeigen
-function setCalH() { document.documentElement.style.setProperty('--calh', $('calib').offsetHeight + 'px'); }
-function calMsg(t) { $('calMsg').textContent = t; setCalH(); drawOverlay(); }
-
-let autoBusy = false;
-async function autoCalib() {
-  if (autoBusy || !editPts) return;
-  autoBusy = true; $('calAuto').disabled = true;
-  calMsg('Suche die Scheibe …');
-  await sleep(50);
-  let res = null;
-  for (let tries = 0; tries < 4 && editPts; tries++) {
-    const vw = video.videoWidth, vh = video.videoHeight;
-    if (!vw) { await sleep(300); continue; }
-    const c = document.createElement('canvas'), sc = Math.min(1, 1440 / Math.max(vw, vh));
-    c.width = Math.round(vw * sc); c.height = Math.round(vh * sc);
-    const cx = c.getContext('2d', { willReadFrequently: true });
-    cx.drawImage(video, 0, 0, c.width, c.height);
-    try { res = detectBoard(cx.getImageData(0, 0, c.width, c.height)); } catch (e) { res = { error: e.message }; }
-    if (!res.error) break;
-    await sleep(350);
-  }
-  autoBusy = false; $('calAuto').disabled = false;
-  if (!editPts) return;
-  if (res && !res.error) {
-    editPts = res.points;
-    calMsg('Scheibe erkannt. Prüfe, ob die grünen Zahlen zu den Feldern passen – sonst mit „Drehen“ korrigieren. Dann Speichern.');
-  } else {
-    calMsg('Automatisch nicht gefunden (' + (res ? res.error : 'kein Kamerabild') + '). Ganze Scheibe ins Bild, gutes Licht – oder Punkte von Hand auf die Außenkante des Doppelrings ziehen.');
-  }
-}
-
-// Netz um ein Feld (18°) drehen, falls die 20 falsch zugeordnet wurde
-function rotateCalib(steps) {
-  if (!editPts) return;
-  const H = homography(calibBoardPoints(), editPts);
-  if (!H) return;
-  editPts = CALIB_ANGLES.map(a => { const b = rad(a - 18 * steps); return applyH(H, R.doubleOut * Math.cos(b), R.doubleOut * Math.sin(b)); });
-  drawOverlay();
+  renderCalPts(); drawOverlay();
 }
 
 function exitCalib() {
   editPts = null; $('loupe').style.display = 'none';
   document.body.classList.remove('calibrating');
-  document.documentElement.style.removeProperty('--calh');
   $('calib').classList.add('hidden');
   if (S.role === 'cam') $('camScreen').classList.remove('hidden');
   else { $('board').classList.remove('hidden'); document.body.classList.remove('showcam'); $('camBtn').classList.remove('on'); }
@@ -2334,15 +1417,11 @@ $('calib').querySelectorAll('[data-n]').forEach(b => b.onclick = () => {
   editPts[activePt] = [p[0] + dx / r.vw, p[1] + dy / r.vh]; drawOverlay();
 });
 $('calReset').onclick = () => { editPts = defaultPts(); drawOverlay(); };
-$('calAuto').onclick = autoCalib;
-$('calManual').onclick = () => { const on = $('calib').classList.toggle('manual'); $('calManual').classList.toggle('on', on); if (on) calMsg('Punkte auf die Außenkante des Doppelrings ziehen, genau auf den Draht zwischen den Zahlen. Pfeiltasten verschieben um 1 Pixel.'); else setCalH(); };
-$('calRotL').onclick = () => rotateCalib(-1);
-$('calRotR').onclick = () => rotateCalib(1);
 $('calCancel').onclick = exitCalib;
 $('calSave').onclick = () => {
   const r = contentRect();
   calib = { points: editPts.map(p => [+p[0].toFixed(5), +p[1].toFixed(5)]), aspect: r.vw / r.vh };
-  LS.set('dc2_calib', calib); det.setCalibration(calib); procKey = '';
+  LS.set('dc2_calib', calib); det.setCalibration(calib);
   toast('Kalibrierung gespeichert'); exitCalib();
 };
 
@@ -2355,12 +1434,12 @@ function openKeypad(index) {
   $('kpDel').classList.toggle('hidden', index == null);
   $('keypad').classList.remove('hidden'); $('scrim').classList.remove('hidden');
 }
-function closeSheets() { ['keypad', 'menu', 'newGame', 'scrim'].forEach(id => $(id).classList.add('hidden')); }
-function setKpMult(m) { kpMult = m; $('kpMult').querySelectorAll('[data-m]').forEach(b => b.classList.toggle('on', +b.dataset.m === m)); }
-$('kpMult').querySelectorAll('[data-m]').forEach(b => b.onclick = () => setKpMult(+b.dataset.m));
+function closeSheets() { ['keypad', 'menu', 'scrim'].forEach(id => $(id).classList.add('hidden')); }
+function setKpMult(m) { kpMult = m; $('keypad').querySelectorAll('[data-m]').forEach(b => b.classList.toggle('on', +b.dataset.m === m)); }
+$('keypad').querySelectorAll('[data-m]').forEach(b => b.onclick = () => setKpMult(+b.dataset.m));
 function kpEnter(d) {
   if (kpIndex == null) addDart(d, 'manuell');
-  else { const old = game.visit[kpIndex]; if (old && old.source === 'Kamera' && old.label !== d.label) learn.record(old, d); game.editDart(kpIndex, d); changed(); }
+  else { game.editDart(kpIndex, d); changed(); }
   closeSheets();
 }
 $('kpNums').onclick = (e) => { if (e.target.dataset.num) kpEnter(makeDart(+e.target.dataset.num, kpMult)); };
@@ -2373,83 +1452,44 @@ $('kpClose').onclick = closeSheets;
 $('scrim').onclick = closeSheets;
 
 // ------------------------------------------------------------- Menü
+let mStart = 501;
 function openMenu() {
   const host = S.role !== 'cam';
-  $('mPlay').classList.toggle('hidden', !host);
+  $('mGame').classList.toggle('hidden', !host); $('mPlay').classList.toggle('hidden', !host);
   $('mUseCamRow').classList.toggle('hidden', S.role !== 'host');
+  $('mPairRow').classList.toggle('hidden', S.role !== 'solo');
+  $('mPair').checked = !!S.pair;
+  $('mNames').value = game.players.map(p => p.name).join('\n');
+  mStart = game.start; markStart();
+  $('mDout').checked = game.doubleOut; $('mDin').checked = game.doubleIn;
   $('mAuto').checked = S.autoNext; $('mVoice').checked = S.voice; $('mVoiceEach').checked = S.voiceEach;
   $('mUseCam').checked = S.useCam; $('mSens').value = 62 - S.sens; $('mSensVal').textContent = sensText(S.sens);
   $('mRes').value = S.res;
-  $('mInfo').textContent = S.role === 'cam' ? `Verbunden mit Code ${S.joinCode} als „${S.name}“.` : S.role === 'host' ? `Kopplungscode: ${S.code}` : 'Kamera und Anzeige auf diesem Gerät.';
-  $('mPair').classList.toggle('hidden', S.role !== 'solo');
-  $('mLearnBox').classList.toggle('hidden', !host);
-  renderLearn();
+  $('mInfo').textContent = S.role === 'cam' ? `Verbunden mit Code ${S.joinCode} als „${S.name}“.` : link ? `Kopplungscode: ${S.code}` : '';
   $('menu').classList.remove('hidden'); $('scrim').classList.remove('hidden');
 }
-function renderLearn() {
-  const ks = Object.keys(learn.data);
-  $('mLearn').innerHTML = (ks.length ? ks.map(k => {
-    const c = learn.data[k], b = learn.bias(k), m = Math.hypot(b[0], b[1]);
-    const txt = `${c.n} Korrektur${c.n === 1 ? '' : 'en'}` + (c.ok ? ` · ${c.ok}× lag diese Kamera selbst richtig` : '') + (m >= 1 ? ` · gleicht ${m.toFixed(0)} mm aus` : '');
-    return `<div class="cell"><span class="tx">${esc(k)}<span>${txt}</span></span></div>`;
-  }).join('') : '<div class="cell"><span class="tx" style="color:var(--label2)">Noch nichts gelernt</span></div>') +
-    (ks.length ? '<button class="cell danger" id="mLearnReset">Gelerntes zurücksetzen</button>' : '');
-  const b = $('mLearnReset'); if (b) b.onclick = () => { learn.reset(); renderLearn(); toast('Gelerntes zurückgesetzt'); };
-}
-const sensText = (v) => v <= 22 ? 'Hoch' : v >= 36 ? 'Niedrig' : 'Mittel';
-
-// ------------------------------------------------------------- Neues Spiel
-const NG = { mode: 'x01', start: 501, target: 301, dout: true, din: false, steps: false, names: [] };
-const NG_HINTS = {
-  x01: 'Von der Startzahl auf genau 0 spielen.',
-  cricket: 'Drei Treffer schließen eine Zahl (Double = 2, Triple = 3). Weitere Treffer geben Punkte, solange ein Gegner die Zahl noch offen hat. Gewonnen hat, wer alles geschlossen hat und vorne liegt.',
-  atc: 'Jede Zahl von 1 bis 20 der Reihe nach treffen, egal ob Single, Double oder Triple. Zum Schluss das Bull.',
-  elim: 'Alle starten bei 0 und zählen hoch bis genau zur Zielzahl. Wer mit seiner Aufnahme den Stand eines Gegners erreicht, schickt ihn zurück auf 0. Überwerfen zählt nicht.'
-};
-function openNewGame() {
-  const o = game.opts || {};
-  Object.assign(NG, { mode: game.mode || 'x01', start: o.start || 501, target: o.target || 301, dout: o.doubleOut !== false, din: !!o.doubleIn, steps: !!o.atcSteps, names: game.players.map(p => p.name) });
-  renderNewGame();
-  $('newGame').classList.remove('hidden'); $('scrim').classList.remove('hidden');
-}
-function renderNewGame() {
-  $('ngModes').querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('sel', b.dataset.mode === NG.mode));
-  $('ngStarts').querySelectorAll('button').forEach(b => b.classList.toggle('on', +b.dataset.st === NG.start));
-  $('ngTargets').querySelectorAll('button').forEach(b => b.classList.toggle('on', +b.dataset.tg === NG.target));
-  const show = { ngStartRow: NG.mode === 'x01', ngDinRow: NG.mode === 'x01', ngDoutRow: NG.mode === 'x01' || NG.mode === 'elim', ngTargetRow: NG.mode === 'elim', ngStepsRow: NG.mode === 'atc' };
-  for (const [id, on] of Object.entries(show)) $(id).classList.toggle('hidden', !on);
-  $('ngOpts').querySelector('.group').classList.toggle('hidden', !Object.values(show).some(Boolean));
-  $('ngDout').checked = NG.dout; $('ngDin').checked = NG.din; $('ngSteps').checked = NG.steps;
-  $('ngHint').textContent = NG_HINTS[NG.mode];
-  const rows = NG.names.map((n, i) => `<div class="cell"><button class="del" data-del="${i}" aria-label="Spieler entfernen"><svg class="ic"><use href="#i-minus"/></svg></button><input class="left" data-name="${i}" value="${esc(n)}" maxlength="20" placeholder="Name"></div>`).join('');
-  $('ngPlayers').innerHTML = rows + (NG.names.length < 8 ? `<button class="cell action" id="ngAdd"><svg class="ic" style="color:var(--green)"><use href="#i-plus"/></svg>Spieler hinzufügen</button>` : '');
-  $('ngPlayers').querySelectorAll('[data-name]').forEach(inp => inp.oninput = () => { NG.names[+inp.dataset.name] = inp.value; });
-  $('ngPlayers').querySelectorAll('[data-del]').forEach(b => b.onclick = () => { if (NG.names.length > 1) { NG.names.splice(+b.dataset.del, 1); renderNewGame(); } });
-  const add = $('ngAdd'); if (add) add.onclick = () => { NG.names.push('Spieler ' + (NG.names.length + 1)); renderNewGame(); const ins = $('ngPlayers').querySelectorAll('input'); ins[ins.length - 1].select(); };
-}
-$('ngModes').querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { NG.mode = b.dataset.mode; renderNewGame(); });
-$('ngStarts').querySelectorAll('button').forEach(b => b.onclick = () => { NG.start = +b.dataset.st; renderNewGame(); });
-$('ngTargets').querySelectorAll('button').forEach(b => b.onclick = () => { NG.target = +b.dataset.tg; renderNewGame(); });
-$('ngDout').onchange = () => { NG.dout = $('ngDout').checked; };
-$('ngDin').onchange = () => { NG.din = $('ngDin').checked; };
-$('ngSteps').onchange = () => { NG.steps = $('ngSteps').checked; };
-$('ngCancel').onclick = closeSheets;
-$('ngStart').onclick = () => {
-  game.newGame(NG.names, { mode: NG.mode, start: NG.start, target: NG.target, doubleOut: NG.dout, doubleIn: NG.din, atcSteps: NG.steps });
+const sensText = (v) => v <= 22 ? 'hoch' : v >= 36 ? 'niedrig' : 'mittel';
+function markStart() { $('mStarts').querySelectorAll('button').forEach(b => b.classList.toggle('on', +b.dataset.st === mStart)); }
+$('mStarts').querySelectorAll('button').forEach(b => b.onclick = () => { mStart = +b.dataset.st; markStart(); });
+$('mStart').onclick = () => {
+  game.newGame($('mNames').value.split('\n'), mStart, $('mDout').checked, $('mDin').checked);
   changed(); closeSheets(); say(game.player().name + ' beginnt');
 };
-$('newBtn').onclick = openNewGame;
 $('mAuto').onchange = () => { S.autoNext = $('mAuto').checked; saveS(); };
 $('mVoice').onchange = () => { S.voice = $('mVoice').checked; saveS(); };
 $('mVoiceEach').onchange = () => { S.voiceEach = $('mVoiceEach').checked; saveS(); };
+$('mPair').onchange = () => {
+  S.pair = $('mPair').checked; saveS();
+  if (S.pair) { startHostLink(); toast('Kopplung an – Code steht oben'); } else stopHostLink();
+  $('mInfo').textContent = link ? `Kopplungscode: ${S.code}` : '';
+  render();
+};
 $('mUseCam').onchange = async () => { S.useCam = $('mUseCam').checked; saveS(); if (S.useCam) await startCamera(); else stopCamera(); render(); };
 $('mSens').oninput = () => { S.sens = 62 - +$('mSens').value; det.cfg.diffT = S.sens; $('mSensVal').textContent = sensText(S.sens); saveS(); };
 $('mRes').onchange = () => { S.res = $('mRes').value; saveS(); if (camOn) startCamera(); };
 $('mDev').onchange = () => { S.dev = $('mDev').value; saveS(); if (camOn) startCamera(); };
 $('mRef').onclick = () => { det.reset(); toast('Leere Scheibe wird neu aufgenommen – nichts bewegen'); closeSheets(); };
 $('mClose').onclick = closeSheets;
-$('mPair').onclick = () => { closeSheets(); S.useCam = true; saveS(); startRole('host'); toast('Andere Geräte können sich jetzt als Kamera koppeln'); };
-$('hcToggle').onclick = () => { S.hcMini = !S.hcMini; saveS(); showHostCode(); };
 $('mRole').onclick = () => {
   closeSheets(); if (link) { link.close(); link = null; } stopCamera();
   document.body.classList.remove('showcam'); ['board', 'camScreen'].forEach(id => $(id).classList.add('hidden'));
@@ -2465,7 +1505,8 @@ $('calBtn').onclick = () => { if (!localCamActive()) toast(S.role === 'host' ? '
 $('calBtn2').onclick = enterCalib;
 $('camBtn').onclick = () => {
   if (!localCamActive()) { toast('Dieses Gerät nutzt seine Kamera nicht'); return; }
-  const on = document.body.classList.toggle('showcam'); $('camBtn').classList.toggle('on', on); drawOverlay();
+  const on = document.body.classList.toggle('showcam'); $('camBtn').classList.toggle('on', on);
+  $('camBtn').textContent = on ? 'Anzeige' : 'Kamerabild'; drawOverlay();
 };
 $('dimBtn').onclick = () => $('dim').classList.remove('hidden');
 $('dim').onclick = () => $('dim').classList.add('hidden');
@@ -2476,12 +1517,6 @@ let chosen = null;
 function showWelcome() {
   $('welcome').classList.remove('hidden');
   chosen = S.role;
-  const join = (params.get('join') || '').replace(/\D/g, '');
-  if (/^\d{6}$/.test(join)) {
-    S.joinCode = join; chosen = 'cam';
-    if (S.name === defaultName || S.name === 'Dieses Gerät') S.name = defaultName + ' ' + (1 + Math.floor(Math.random() * 9));
-    history.replaceState(null, '', location.pathname);
-  }
   $('joinCode').value = S.joinCode || ''; $('camName').value = S.name;
   markRole();
   if (!window.isSecureContext) $('secureNote').textContent = 'Achtung: Diese Seite ist nicht über HTTPS geöffnet, daher ist die Kamera gesperrt.';
