@@ -180,6 +180,7 @@ body.showcam #board .grid,body.showcam #board .hostcode{visibility:hidden}
     <div class="brand">Dart<i>Cam</i></div>
     <div id="pills" class="row" style="display:flex;gap:6px;flex-wrap:wrap"></div>
     <div class="sp"></div>
+    <button id="micBtn">Sprache</button>
     <button id="camBtn">Kamerabild</button>
     <button id="calBtn">Kalibrieren</button>
     <button id="menuBtn">Menü</button>
@@ -251,6 +252,14 @@ body.showcam #board .grid,body.showcam #board .hostcode{visibility:hidden}
     <label class="check"><input type="checkbox" id="mDout"> Double-Out</label>
     <label class="check"><input type="checkbox" id="mDin"> Double-In</label>
     <button class="primary" id="mStart">Spiel starten</button>
+  </section>
+  <section id="mVoiceHelp">
+    <b>Sprachbefehle</b>
+    <span class="fine">Oben „Sprache“ antippen, dann einfach sprechen:</span>
+    <span class="fine">„Triple zwanzig“, „Double sechzehn“, „Single fünf“, „Bull“, „fünfundzwanzig“, „daneben“ – trägt einen Pfeil ein<br>
+    „Weiter“ / „nächster Spieler“ · „Rückgängig“ · „Pfeil löschen“ · „zweiten Pfeil löschen“<br>
+    „Korrektur Triple neunzehn“ (letzter Pfeil) · „Korrektur erster Pfeil Double acht“<br>
+    „Rest“ (sagt Restpunkte und Checkout) · „Neues Spiel“ · „Nächstes Leg“ · „Ansage aus/an“ · „Sprachsteuerung aus“</span>
   </section>
   <section id="mPlay">
     <b>Ablauf und Ansage</b>
@@ -992,6 +1001,7 @@ function toast(msg) {
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+let ttsBusyUntil = 0;
 function say(text) {
   if (!window.speechSynthesis || !text) return;
   try {
@@ -999,6 +1009,8 @@ function say(text) {
     u.lang = 'de-DE'; u.rate = 1.05;
     const v = speechSynthesis.getVoices().find(v => v.lang && v.lang.startsWith('de'));
     if (v) u.voice = v;
+    ttsBusyUntil = Date.now() + 1500 + String(text).length * 90;
+    u.onend = () => { ttsBusyUntil = Date.now() + 1200; };
     speechSynthesis.cancel(); speechSynthesis.speak(u);
   } catch (e) { /* ohne Ton weiter */ }
 }
@@ -1458,6 +1470,7 @@ function openMenu() {
   $('mGame').classList.toggle('hidden', !host); $('mPlay').classList.toggle('hidden', !host);
   $('mUseCamRow').classList.toggle('hidden', S.role !== 'host');
   $('mPairRow').classList.toggle('hidden', S.role !== 'solo');
+  $('mVoiceHelp').classList.toggle('hidden', !host);
   $('mPair').checked = !!S.pair;
   $('mNames').value = game.players.map(p => p.name).join('\n');
   mStart = game.start; markStart();
@@ -1491,7 +1504,7 @@ $('mDev').onchange = () => { S.dev = $('mDev').value; saveS(); if (camOn) startC
 $('mRef').onclick = () => { det.reset(); toast('Leere Scheibe wird neu aufgenommen – nichts bewegen'); closeSheets(); };
 $('mClose').onclick = closeSheets;
 $('mRole').onclick = () => {
-  closeSheets(); if (link) { link.close(); link = null; } stopCamera();
+  closeSheets(); voiceCtl.stop(); if (link) { link.close(); link = null; } stopCamera();
   document.body.classList.remove('showcam'); ['board', 'camScreen'].forEach(id => $(id).classList.add('hidden'));
   showWelcome();
 };
@@ -1538,8 +1551,146 @@ $('goBtn').onclick = () => {
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 showWelcome();
 
+
+// ------------------------------------------------------------- Sprachsteuerung
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const NUMW = { eins: 1, ein: 1, eine: 1, zwei: 2, zwo: 2, drei: 3, vier: 4, fuenf: 5, sechs: 6, sieben: 7, acht: 8, neun: 9,
+  zehn: 10, elf: 11, zwoelf: 12, dreizehn: 13, vierzehn: 14, fuenfzehn: 15, sechzehn: 16, siebzehn: 17, achtzehn: 18,
+  neunzehn: 19, zwanzig: 20, fuenfundzwanzig: 25, fuenfzig: 50 };
+const ORD = { erste: 0, ersten: 0, erster: 0, zweite: 1, zweiten: 1, zweiter: 1, dritte: 2, dritten: 2, dritter: 2 };
+
+function normText(t) {
+  return t.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+    .replace(/[.,!?;:„“"']/g, ' ').replace(/(\d+)/g, ' $1 ').replace(/\s+/g, ' ').trim();
+}
+
+// "triple zwanzig", "double 16", "bull", "daneben" ... -> Pfeil oder null
+function parseDart(t, strict) {
+  if (/\b(daneben|miss|vorbei|null|nichts)\b/.test(t)) return makeDart(0, 0);
+  if (/\b(single bull|einfach bull|fuenfundzwanzig|25)\b/.test(t)) return makeDart(25, 1);
+  if (/\b(bulls?eye|bull|doppel bull|double bull|fuenfzig|50)\b/.test(t)) return makeDart(25, 2);
+  let mult = 0;
+  if (/\b(tripp?le?|trip+el|tribble|triple|dreifach|t)\b/.test(t)) mult = 3;
+  else if (/\b(doub?b?le|dab+el|dabble|dubble|doppel|doppelt|d)\b/.test(t)) mult = 2;
+  else if (/\b(single|singel|einfach|s)\b/.test(t)) mult = 1;
+  let num = null;
+  for (const w of t.split(' ')) {
+    const n = /^\d+$/.test(w) ? +w : NUMW[w];
+    if (n >= 1 && n <= 20) { num = n; break; }
+  }
+  if (num === null) return null;
+  // Eine nackte Zahl nur bei kurzen Äußerungen, damit Gespräche nichts eintragen
+  if (!mult && (strict || t.split(' ').length > 2)) return null;
+  return makeDart(num, mult || 1);
+}
+
+function parseCommand(raw) {
+  const t = normText(raw);
+  if (!t) return null;
+  if (/\b(sprachsteuerung aus|nicht mehr zuhoeren|mikrofon aus)\b/.test(t)) return { cmd: 'micoff', txt: 'Sprachsteuerung aus' };
+  if (/\b(rueckgaengig|zurueck|undo)\b/.test(t)) return { cmd: 'undo', txt: 'Rückgängig' };
+  if (/\bneues spiel\b/.test(t)) return { cmd: 'new', txt: 'Neues Spiel' };
+  if (/\b(naechstes leg)\b/.test(t)) return { cmd: 'next', txt: 'Nächstes Leg' };
+  if (/\b(weiter|naechster spieler|naechster|wechsel)\b/.test(t)) return { cmd: 'next', txt: 'Weiter' };
+  if (/\bansage (aus|stumm)\b/.test(t)) return { cmd: 'voiceoff', txt: 'Ansage aus' };
+  if (/\bansage an\b/.test(t)) return { cmd: 'voiceon', txt: 'Ansage an' };
+  if (/\b(rest|wie viel|wieviel|was bleibt|checkout)\b/.test(t)) return { cmd: 'rest', txt: 'Rest' };
+  let idx = null;
+  for (const w of t.split(' ')) if (w in ORD) { idx = ORD[w]; break; }
+  if (idx === null) { const m = t.match(/\bpfeil (1|2|3|eins|zwei|drei)\b/); if (m) idx = ({ eins: 0, zwei: 1, drei: 2 })[m[1]] ?? (+m[1] - 1); }
+  if (/\b(loesch\w*|entfern\w*|streich\w*)\b/.test(t)) return { cmd: 'remove', idx, txt: 'Pfeil löschen' };
+  if (/\b(korrektur|korrigier\w*|aender\w*|statt|falsch)\b/.test(t)) {
+    const rest = t.replace(/\bpfeil (1|2|3|eins|zwei|drei)\b/g, ' ').replace(/\b(korrektur|korrigier\w*|aender\w*|statt|falsch|pfeil|der|die|das|den|auf|in|zu|ist)\b/g, ' ')
+      .replace(/\b(erste[nr]?|zweite[nr]?|dritte[nr]?)\b/g, ' ').replace(/\s+/g, ' ').trim();
+    const d = parseDart(rest, false);
+    return d ? { cmd: 'edit', idx, dart: d, txt: 'Korrektur ' + d.label } : null;
+  }
+  const d = parseDart(t, false);
+  return d ? { cmd: 'dart', dart: d, txt: d.label } : null;
+}
+
+function runCommand(c) {
+  const lastIdx = game.visit.length - 1;
+  switch (c.cmd) {
+    case 'dart': addDart(c.dart, 'Sprache'); break;
+    case 'edit': {
+      const i = c.idx ?? lastIdx;
+      if (i < 0 || i >= game.visit.length) { say('Diesen Pfeil gibt es nicht'); return; }
+      game.editDart(i, c.dart); changed(); say(`Pfeil ${i + 1}: ${spoken(c.dart)}`); break;
+    }
+    case 'remove': {
+      const i = c.idx ?? lastIdx;
+      if (i < 0 || i >= game.visit.length) { say('Kein Pfeil zum Löschen'); return; }
+      game.removeDart(i); changed(); say(`Pfeil ${i + 1} gelöscht`); break;
+    }
+    case 'undo': if (game.undo()) { changed(); say('Rückgängig'); } break;
+    case 'next': nextTurn(false); break;
+    case 'new': game.newGame(game.players.map(p => p.name), game.start, game.doubleOut, game.doubleIn); changed(); say('Neues Spiel. ' + game.player().name + ' beginnt'); break;
+    case 'rest': { const v = game.view(); say(`${game.player().name}, Rest ${v.players[v.cur].score}` + (v.checkout ? '. ' + v.checkout.map(l => spoken(makeDartFromLabel(l))).join(', ') : '')); break; }
+    case 'voiceoff': S.voice = false; S.voiceEach = false; saveS(); toast('Ansage aus'); break;
+    case 'voiceon': S.voice = true; S.voiceEach = true; saveS(); say('Ansage an'); break;
+    case 'micoff': voiceCtl.stop(); break;
+  }
+}
+
+function makeDartFromLabel(l) {
+  if (l === 'Bull') return makeDart(25, 2);
+  if (l === '25') return makeDart(25, 1);
+  const m = l.match(/^([DT]?)(\d+)$/);
+  return m ? makeDart(+m[2], m[1] === 'T' ? 3 : m[1] === 'D' ? 2 : 1) : makeDart(0, 0);
+}
+
+const voiceCtl = {
+  on: false, rec: null, fails: 0,
+  toggle() { this.on ? this.stop() : this.start(); },
+  start() {
+    if (!SR) { toast('Dieser Browser unterstützt keine Spracherkennung. Bitte in Safari öffnen (iOS 14.5 oder neuer).'); return; }
+    this.on = true; this.fails = 0; this.run(); renderMic();
+    toast('Sprachsteuerung an – z. B. „Triple zwanzig“, „Weiter“, „Rückgängig“');
+  },
+  stop() { this.on = false; if (this.rec) { try { this.rec.abort(); } catch (e) { /* egal */ } } this.rec = null; renderMic(); },
+  run() {
+    if (!this.on || this.rec) return;
+    const r = new SR();
+    r.lang = 'de-DE'; r.continuous = true; r.interimResults = false; r.maxAlternatives = 3;
+    r.onresult = (e) => {
+      this.fails = 0;
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        if (!e.results[i].isFinal) continue;
+        const alts = Array.from(e.results[i]).map(a => a.transcript);
+        if (Date.now() < ttsBusyUntil) continue;           // eigene Ansage nicht als Befehl werten
+        let cmd = null;
+        for (const a of alts) { cmd = parseCommand(a); if (cmd) break; }
+        if (cmd) { toast(`„${alts[0].trim()}“ → ${cmd.txt}`); runCommand(cmd); }
+        else if (alts[0].trim().split(/\s+/).length <= 4) toast(`„${alts[0].trim()}“ – nicht verstanden`);
+      }
+    };
+    r.onerror = (e) => {
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+        this.on = false; renderMic();
+        toast('Mikrofon oder Spracherkennung nicht erlaubt (Einstellungen → Safari → Mikrofon; Siri & Diktierfunktion muss an sein)');
+      }
+    };
+    r.onend = () => {
+      this.rec = null;
+      if (!this.on) return;
+      if (++this.fails > 8) { this.on = false; renderMic(); toast('Sprachsteuerung pausiert – Mikrofon-Knopf antippen'); return; }
+      setTimeout(() => this.run(), 250);
+    };
+    try { r.start(); this.rec = r; } catch (e) { this.rec = null; }
+  }
+};
+
+function renderMic() {
+  const b = $('micBtn'); if (!b) return;
+  b.classList.toggle('on', voiceCtl.on);
+  b.textContent = voiceCtl.on ? 'Sprache: an' : 'Sprache';
+}
+$('micBtn').onclick = () => voiceCtl.toggle();
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && voiceCtl.on && !voiceCtl.rec) voiceCtl.run(); });
+
 // Test-Schnittstelle (für automatisierte Tests mit simulierten Bildern)
-window.DC = { det, feed, get game() { return game; }, fusion, startRole, remotes,
+window.DC = { det, feed, get game() { return game; }, fusion, startRole, remotes, parseCommand, runCommand,
   setCalib(c) { calib = c; LS.set('dc2_calib', c); det.setCalibration(c); } };
 }
 
