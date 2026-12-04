@@ -122,6 +122,23 @@ den Stand und kannst ihn zurücksetzen – das solltest du nach einem neuen Kali
 - Auf dem iPad kann man auch direkt auf die gezeichnete Scheibe tippen.
 - **Einstellungen** (Zahnrad): Ansage, Empfindlichkeit, Auflösung, „Leere Scheibe neu aufnehmen“.
 
+## Sprachsteuerung
+
+Oben auf das **Mikrofon** tippen, dann einfach sprechen. Die App nutzt die Spracherkennung
+von Safari (iOS 14.5 oder neuer, „Siri & Diktierfunktion“ muss an sein, Mikrofon erlauben).
+
+- Pfeil eintragen: „Triple zwanzig“, „Double sechzehn“, „Single fünf“, „Bull“,
+  „fünfundzwanzig“, „daneben“
+- Ablauf: „Weiter“, „Rückgängig“, „Pfeil löschen“, „zweiten Pfeil löschen“, „Nächstes Leg“,
+  „Neues Spiel“ (gleiche Spielart und Spieler)
+- Korrigieren: „Korrektur Triple neunzehn“ (letzter Pfeil), „Korrektur erster Pfeil Double acht“
+- Sonstiges: „Rest“ (Rest und Checkout bzw. Ziel), „Ansage aus“ / „Ansage an“,
+  „Sprachsteuerung aus“
+
+Während der eigenen Ansage hört die App nicht zu. Eine Zahl allein („zwanzig“) zählt nur,
+wenn sonst fast nichts gesagt wurde, damit Gespräche nichts eintragen. Sprach-Korrekturen
+eines Kamera-Pfeils fließen genauso ins Lernen ein wie Korrekturen per Antippen.
+
 ## Tipps für gute Erkennung
 
 - Kamera eher **seitlich** als steil von unten: Je flacher der Blickwinkel, desto
