@@ -94,7 +94,9 @@ den Stand und kannst ihn zurücksetzen – das solltest du nach einem neuen Kali
 ## 5. Kalibrieren (auf jedem Kamera-Gerät)
 
 1. **Kalibrieren** tippen. Beim ersten Mal sucht die App die Scheibe automatisch
-   (sonst **Automatisch erkennen** tippen). Dafür muss die ganze Scheibe im Bild sein.
+   (sonst **Automatisch** tippen). Dafür muss die ganze Scheibe im Bild sein.
+   Danach **einmal im Bild auf die 20 tippen** – dann stimmt die Ausrichtung auch bei
+   schräg oder gedreht montierten Geräten. („20 antippen“ geht auch später.)
 2. Prüfen, ob die grünen Zahlen zu den Feldern passen. Sitzt das Netz um ein oder
    mehrere Felder verdreht, mit **⟲ Drehen / Drehen ⟳** korrigieren.
 3. Klappt die Erkennung nicht: **Von Hand** tippen und die vier farbigen Punkte auf die
@@ -138,6 +140,19 @@ von Safari (iOS 14.5 oder neuer, „Siri & Diktierfunktion“ muss an sein, Mikr
 Während der eigenen Ansage hört die App nicht zu. Eine Zahl allein („zwanzig“) zählt nur,
 wenn sonst fast nichts gesagt wurde, damit Gespräche nichts eintragen. Sprach-Korrekturen
 eines Kamera-Pfeils fließen genauso ins Lernen ein wie Korrekturen per Antippen.
+
+## Probleme beheben
+
+| Problem | Ursache | Abhilfe |
+|---|---|---|
+| Statt 15 wird 19 (oder ein anderes, weit entferntes Feld) erkannt | Eine Kamera ist um einige Felder verdreht kalibriert | Auf dieser Kamera **Kalibrieren → 20 antippen**. Die App warnt, wenn zwei Kameras immer um ganze Felder auseinanderliegen. |
+| Pfeil steckt in der Scheibe, erkannt wird „Miss“ | Spitze und Ende verwechselt oder eine Kamera sieht etwas anderes | Wird jetzt erkannt und korrigiert. Meldet nur eine von mehreren Kameras etwas neben der Scheibe, wird es verworfen. |
+| „Miss“, obwohl nichts geworfen wurde | Kamera hat beim Einschlag gewackelt, Licht hat sich geändert | Wackeln wird jetzt ausgeglichen, Flecken ohne Pfeilform werden ignoriert. Gerät trotzdem fest montieren. |
+| Pfeil geworfen, nichts erkannt | Oft Folge eines Fehlalarms: Die Aufnahme war schon voll | Falschen Pfeil antippen und korrigieren oder löschen. Zweite Kamera kommt spät an: Sie wird jetzt noch bis 1,6 s nachgereicht. |
+
+**Einstellungen → Letzte Erkennungen** zeigt für jeden Wurf, was jede Kamera gemeldet hat
+und was die App daraus gemacht hat – auch verworfene Fehlalarme. Damit siehst du schnell,
+welche Kamera danebenliegt.
 
 ## Tipps für gute Erkennung
 
