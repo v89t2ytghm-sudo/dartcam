@@ -280,6 +280,11 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:28px;heigh
 @media (max-height:500px){#calib p{display:none}}
 #loupe{position:fixed;z-index:6;width:150px;height:150px;border-radius:50%;border:3px solid #fff;box-shadow:var(--shadow);pointer-events:none;display:none;background:#000}
 
+.chip.sel{background:var(--tint);color:#fff}
+.cell b.num{font-family:var(--rounded);font-size:19px}
+.dbls{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:10px 6px;width:100%}
+.dbls span{display:flex;flex-direction:column;font-size:13px;color:var(--label2)}
+.dbls b{color:var(--label);font-size:15px}
 #dim{position:fixed;inset:0;z-index:20;background:#000;display:flex;align-items:flex-end;justify-content:center;padding-bottom:50px;color:#333;font-size:14px}
 #toast{position:fixed;left:50%;top:calc(var(--safe-t) + 58px);transform:translate(-50%,-12px);z-index:30;background:var(--mat);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);
   padding:12px 20px;border-radius:999px;opacity:0;transition:opacity .25s,transform .35s cubic-bezier(.2,.9,.3,1.2);pointer-events:none;max-width:90vw;text-align:center;font-size:15px;font-weight:600;box-shadow:var(--shadow)}
@@ -445,6 +450,8 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:28px;heigh
         <button class="cell" data-mode="cricket"><span class="tx">Cricket<span>15 bis 20 und Bull schließen, Punkte sammeln</span></span><svg class="ic chk"><use href="#i-check"/></svg></button>
         <button class="cell" data-mode="atc"><span class="tx">Around the Clock<span>1 bis 20 der Reihe nach, zum Schluss Bull</span></span><svg class="ic chk"><use href="#i-check"/></svg></button>
         <button class="cell" data-mode="elim"><span class="tx">Elimination<span>Hochzählen – wer gleichzieht, schickt den anderen auf 0</span></span><svg class="ic chk"><use href="#i-check"/></svg></button>
+        <button class="cell" data-mode="tdbl"><span class="tx">Training: Doppel<span>Jedes Doppel von 1 bis Bull, je drei Pfeile</span></span><svg class="ic chk"><use href="#i-check"/></svg></button>
+        <button class="cell" data-mode="tco"><span class="tx">Training: Checkout<span>Zehn Restzahlen mit drei Pfeilen ausmachen</span></span><svg class="ic chk"><use href="#i-check"/></svg></button>
       </div>
     </div>
     <div id="ngOpts">
@@ -452,6 +459,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:28px;heigh
       <div class="group">
         <div class="cell segcell" id="ngStartRow"><div class="seg" id="ngStarts"><button data-st="301">301</button><button data-st="501">501</button><button data-st="701">701</button></div></div>
         <div class="cell segcell" id="ngTargetRow"><div class="seg" id="ngTargets"><button data-tg="301">bis 301</button><button data-tg="501">bis 501</button></div></div>
+        <div class="cell segcell" id="ngLevelRow"><div class="seg" id="ngLevels"><button data-lv="1">bis 40</button><button data-lv="2">41–100</button><button data-lv="3">101–170</button></div></div>
         <label class="cell" id="ngDoutRow"><span class="tx">Double-Out</span><span class="sw"><input type="checkbox" id="ngDout"><i></i></span></label>
         <label class="cell" id="ngDinRow"><span class="tx">Double-In</span><span class="sw"><input type="checkbox" id="ngDin"><i></i></span></label>
         <label class="cell" id="ngStepsRow"><span class="tx">Double und Triple springen weiter<span>Ein Triple zählt wie drei Treffer</span></span><span class="sw"><input type="checkbox" id="ngSteps"><i></i></span></label>
@@ -463,6 +471,13 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:28px;heigh
       <div class="group" id="ngPlayers"></div>
     </div>
   </div>
+</div>
+
+<!-- Statistik -->
+<div id="statSheet" class="sheet hidden">
+  <div class="grab"></div>
+  <div class="sbar"><span></span><b>Statistik</b><button class="link bold r" id="stClose">Fertig</button></div>
+  <div class="body"><div class="statusrow" id="stNames" style="padding:0"></div><div id="stBody" style="display:flex;flex-direction:column;gap:20px"></div><div class="group"><button class="cell danger" id="stClear">Statistik dieses Spielers löschen</button></div></div>
 </div>
 
 <!-- Einstellungen -->
@@ -1484,7 +1499,18 @@ class Detector {
     if (!old || !ref || !refC) return false;
     this.calib = { ...this.calib, points }; this.geomKey = ''; this.geometry(w, h);
     if (!this.H) return false;
-    const M = mul3(old, this.H), map = new Int32Array(w * h), fx = new Float32Array(w * h), fy = new Float32Array(w * h);
+    // Ein Ruck am Gerät verschiebt und dreht das ganze Bild. Das wird aus vielen Punkten der Scheibe gemittelt
+    // und passt dann auch für steckende Pfeile, die weit vor der Scheibe stehen.
+    const A = [], B = [];
+    for (const r of [60, 120, 170]) for (let a = 0; a < 360; a += 30) { const bx = r * Math.cos(rad2(a)), by = r * Math.sin(rad2(a)); A.push(applyH(this.Hinv, bx, by)); B.push(applyH(old, bx, by)); }
+    const av = (P, k) => P.reduce((s, p) => s + p[k], 0) / P.length, ax = av(A, 0), ay = av(A, 1), ox = av(B, 0), oy = av(B, 1);
+    let sa = 0, sb = 0, sn = 0;
+    A.forEach((p, i) => { const x = p[0] - ax, y = p[1] - ay, u = B[i][0] - ox, v = B[i][1] - oy; sa += x * u + y * v; sb += x * v - y * u; sn += x * x + y * y; });
+    const ca = sa / sn, cb = sb / sn;
+    let M = [ca, -cb, ox - ca * ax + cb * ay, cb, ca, oy - cb * ax - ca * ay, 0, 0, 1];
+    // Passt die Drehung/Verschiebung nicht (Gerät stand danach anders), dann genau über die Scheibenebene rechnen
+    if (Math.max(...A.map((p, i) => { const q = applyH(M, p[0], p[1]); return Math.hypot(q[0] - B[i][0], q[1] - B[i][1]); })) > 3) M = mul3(old, this.H);
+    const map = new Int32Array(w * h), fx = new Float32Array(w * h), fy = new Float32Array(w * h);
     for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) {
       const d = M[6] * x + M[7] * y + M[8], u = (M[0] * x + M[1] * y + M[2]) / d, v = (M[3] * x + M[4] * y + M[5]) / d;
       const xi = Math.floor(u), yi = Math.floor(v);
@@ -1782,14 +1808,24 @@ const MODES = {
   x01: { name: 'X01', short: (o) => String(o.start) },
   cricket: { name: 'Cricket', short: () => 'Cricket' },
   atc: { name: 'Around the Clock', short: () => 'Around the Clock' },
-  elim: { name: 'Elimination', short: (o) => 'Elimination ' + o.target }
+  elim: { name: 'Elimination', short: (o) => 'Elimination ' + o.target },
+  tdbl: { name: 'Doppel-Training', short: () => 'Doppel' },
+  tco: { name: 'Checkout-Training', short: () => 'Checkout' }
 };
+const TRAIN_ROUNDS = { tdbl: 21, tco: 10 };
+// Restpunkte fürs Checkout-Training: alle mit drei Pfeilen lösbar, ohne Wiederholung
+function checkoutTasks(level, n = TRAIN_ROUNDS.tco) {
+  const [lo, hi] = { 1: [2, 40], 2: [41, 100], 3: [101, 170] }[level] || [2, 40], all = [];
+  for (let r = lo; r <= hi; r++) if ((level > 1 || r % 2 === 0) && checkout(r, 3, true)) all.push(r);
+  for (let i = all.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [all[i], all[j]] = [all[j], all[i]]; }
+  return all.slice(0, n);
+}
 const CRICKET_NUMS = [20, 19, 18, 17, 16, 15, 25];
 
 class Game {
   constructor(saved) {
     this.history = [];
-    if (saved && saved.players && saved.opts) Object.assign(this, saved, { history: [] });
+    if (saved && saved.players && saved.opts) { Object.assign(this, saved, { history: [] }); if (!this.gid) this.gid = Date.now().toString(36); }
     else if (saved && saved.players && saved.start) {
       // Spielstand der alten Version (nur X01) übernehmen
       this.newGame(saved.players.map(p => p.name), { mode: 'x01', start: saved.start, doubleOut: saved.doubleOut, doubleIn: saved.doubleIn });
@@ -1799,12 +1835,13 @@ class Game {
   newGame(names, opts = {}) {
     names = names.map(n => String(n).trim().slice(0, 20)).filter(Boolean).slice(0, 8);
     if (!names.length) names = ['Spieler 1'];
-    const o = Object.assign({ mode: 'x01', start: 501, doubleOut: true, doubleIn: false, atcSteps: false, target: 301 }, opts);
+    const o = Object.assign({ mode: 'x01', start: 501, doubleOut: true, doubleIn: false, atcSteps: false, target: 301, level: 1 }, opts);
     o.start = +o.start; o.target = +o.target;
     Object.assign(this, {
       opts: o, mode: o.mode,
       players: names.map(n => ({ name: n, legs: 0, darts: 0, points: 0, last: null })),
-      cur: 0, visit: [], vstate: 'open', winner: null, legStarter: 0, msg: '', history: [], round: 1
+      cur: 0, visit: [], vstate: 'open', winner: null, legStarter: 0, msg: '', history: [], round: 1,
+      gid: Date.now().toString(36) + Math.random().toString(36).slice(2, 5), seq: 0, leg: 0
     });
     this.resetPlayers();
     this.msg = `${MODES[o.mode].name} – ${this.player().name} beginnt`;
@@ -1812,11 +1849,13 @@ class Game {
 
   resetPlayers() {
     const o = this.opts;
+    if (this.mode === 'tco') this.tasks = checkoutTasks(+o.level);
     for (const p of this.players) {
       p.last = null;
       if (this.mode === 'x01') { p.score = o.start; p.started = !o.doubleIn; }
       else if (this.mode === 'elim') { p.score = 0; }
       else if (this.mode === 'atc') { p.target = 1; }
+      else if (this.mode === 'tdbl' || this.mode === 'tco') { p.target = 1; p.hits = 0; }
       else if (this.mode === 'cricket') { p.score = 0; p.marks = Object.fromEntries(CRICKET_NUMS.map(n => [n, 0])); }
     }
     this.round = 1;
@@ -1915,13 +1954,25 @@ class Game {
       if (closedAll && others.every(q => score >= q.score)) return { state: 'won', marks, pts, mk, score, msg: `${p.name} gewinnt!` };
       return { state: full, marks, pts, mk, score, msg: n >= 3 ? (mk ? `${mk} Marks${pts ? ' · ' + pts + ' Punkte' : ''}` : 'Keine Marks') : '' };
     }
+    if (this.mode === 'tdbl') {
+      const t = p.target; let hits = 0;
+      for (const d of v) { d.counts = d.mult === 2 && d.seg === (t > 20 ? 25 : t); if (d.counts) hits++; }
+      return { state: full, hits, msg: n >= 3 ? (hits ? `${hits} Treffer` : 'Kein Treffer') : '' };
+    }
+    if (this.mode === 'tco') {
+      const start = this.tasks[p.target - 1] ?? 0, rest = start - v.reduce((s, d) => s + d.score, 0);
+      v.forEach(d => { d.counts = true; });
+      if (n && start && rest === 0 && last.mult === 2) return { state: 'full', sum: start, rest: 0, hits: 1, msg: 'Geschafft!' };
+      if (n && rest < 2) return { state: 'bust', sum: 0, rest: start, hits: 0, msg: 'Überworfen!' };
+      return { state: full, sum: start - rest, rest, hits: 0, msg: n >= 3 ? `Nicht geschafft, Rest ${rest}` : '' };
+    }
     return { state: full };
   }
 
   // Aufnahme übernehmen, nächster Spieler
   nextTurn() {
     if (this.winner !== null) return this.nextLeg();
-    this.snap();
+    this.snap(); this.seq = (this.seq || 0) + 1;
     const p = this.player(), r = this.live(), bust = r.state === 'bust';
     p.darts += 3;
     let total = 0;
@@ -1935,9 +1986,18 @@ class Game {
       total = r.hits; p.target = r.target; p.points += r.hits;
     } else if (this.mode === 'cricket') {
       total = r.pts; p.marks = r.marks; p.score = r.score; p.points += r.mk;
+    } else if (TRAIN_ROUNDS[this.mode]) {
+      total = r.hits; p.hits += r.hits; p.target++;
     }
     p.last = { total, bust, victims: r.victims || null };
     this.visit = []; this.vstate = 'open';
+    const rounds = TRAIN_ROUNDS[this.mode];
+    if (rounds && this.players.every(q => q.target > rounds)) {
+      const top = Math.max(...this.players.map(q => q.hits)), first = this.players.filter(q => q.hits === top);
+      this.winner = this.players.indexOf(first[0]); this.vstate = 'won';
+      this.msg = first.length > 1 ? `Unentschieden mit ${top} Treffern` : `${first[0].name}: ${top} ${this.mode === 'tco' ? `von ${rounds} geschafft` : 'Treffer'}`;
+      return { total, bust, victims: [], done: this.msg };
+    }
     this.cur = (this.cur + 1) % this.players.length;
     if (this.cur === this.legStarter) this.round++;
     this.msg = r.victims && r.victims.length && !bust ? `${r.victims.join(' und ')} zurück auf 0 · ${this.player().name} ist dran` : `${this.player().name} ist dran`;
@@ -1945,9 +2005,9 @@ class Game {
   }
 
   nextLeg() {
-    this.snap();
+    this.snap(); this.seq = (this.seq || 0) + 1;
     if (this.winner !== null) { const w = this.players[this.winner]; w.legs++; w.darts += this.visit.length; }
-    this.resetPlayers();
+    this.resetPlayers(); this.leg = (this.leg || 0) + 1;
     this.legStarter = (this.legStarter + 1) % this.players.length;
     this.cur = this.legStarter; this.visit = []; this.vstate = 'open'; this.winner = null;
     this.msg = `Neues Leg – ${this.player().name} beginnt`;
@@ -1958,9 +2018,18 @@ class Game {
   callout() {
     const r = this.live();
     if (this.mode === 'x01' || this.mode === 'elim') return r.sum === 0 ? 'Keine Punkte' : String(r.sum);
+    if (this.mode === 'tdbl') return r.hits ? `${r.hits} Treffer` : 'Kein Treffer';
+    if (this.mode === 'tco') return r.hits ? 'Geschafft' : 'Nicht geschafft';
     if (this.mode === 'atc') return r.hits ? (r.target === 21 ? 'Jetzt Bull' : 'Weiter mit ' + r.target) : 'Kein Treffer';
     if (this.mode === 'cricket') return r.mk ? r.mk + ' Marks' : 'Keine Marks';
     return '';
+  }
+
+  // Nächste Aufgabe im Training, für die Ansage
+  task() {
+    if (this.winner !== null) return '';
+    const t = this.player().target;
+    return this.mode === 'tdbl' ? (t > 20 ? 'Bull' : 'Double ' + t) : this.mode === 'tco' ? `Rest ${this.tasks[t - 1]}` : '';
   }
 
   // Alles, was die Anzeige braucht
@@ -1971,20 +2040,25 @@ class Game {
       if (this.mode === 'x01') return { ...base, main: me ? r.rest : p.score, avg: p.darts ? p.points / p.darts * 3 : 0, started: p.started };
       if (this.mode === 'elim') { const s = me ? r.total : p.score; return { ...base, main: s, rest: o.target - s, avg: p.darts ? p.points / p.darts * 3 : 0 }; }
       if (this.mode === 'atc') { const t = me ? r.target : p.target; return { ...base, main: t > 20 ? 'Bull' : t, progress: (t - 1) / 21 }; }
+      if (TRAIN_ROUNDS[this.mode]) {
+        const N = TRAIN_ROUNDS[this.mode], t = Math.min(N, p.target), done = p.target > N;
+        return { ...base, main: done ? p.hits : this.mode === 'tdbl' ? (t > 20 ? 'Bull' : 'D' + t) : me ? r.rest : this.tasks[t - 1], step: t, steps: N, done, hits: p.hits + (me ? r.hits : 0), progress: (p.target - 1) / N };
+      }
       if (this.mode === 'cricket') return { ...base, main: me ? r.score : p.score, marks: me ? r.marks : p.marks, mpr: p.darts ? p.points / p.darts * 3 : 0 };
       return base;
     });
     let checkout = null;
     if (this.vstate === 'open') {
       if (this.mode === 'x01' && this.player().started) checkout = this.checkoutFor(r.rest, dartsLeft);
+      if (this.mode === 'tco') checkout = checkout_(r.rest, dartsLeft);
       if (this.mode === 'elim') checkout = this.checkoutFor(o.target - r.total, dartsLeft);
     }
-    const sum = this.mode === 'atc' ? r.hits : this.mode === 'cricket' ? r.mk : (this.vstate === 'bust' ? 0 : r.sum);
+    const sum = this.mode === 'atc' || this.mode === 'tdbl' ? r.hits : this.mode === 'cricket' ? r.mk : (this.vstate === 'bust' ? 0 : r.sum);
     return {
       mode: this.mode, opts: o, title: MODES[this.mode].short(o), players, cur: this.cur, visit: this.visit,
       vstate: this.vstate, winner: this.winner, msg: this.msg, round: this.round,
-      visitSum: sum, sumLabel: this.mode === 'atc' ? 'Treffer' : this.mode === 'cricket' ? 'Marks' : 'Punkte',
-      target: this.mode === 'atc' ? r.target : null,
+      visitSum: sum, sumLabel: this.mode === 'atc' || this.mode === 'tdbl' ? 'Treffer' : this.mode === 'cricket' ? 'Marks' : 'Punkte',
+      target: this.mode === 'atc' ? r.target : this.mode === 'tdbl' && this.winner === null ? this.player().target : null,
       checkout, canUndo: this.history.length > 0
     };
   }
@@ -2012,6 +2086,7 @@ const setupCost = d => {
 };
 const coCache = new Map();
 
+const checkout_ = (rest, darts) => checkout(rest, darts, true);
 function checkout(rest, darts, doubleOut = true) {
   if (rest > 170 || rest < 2 || darts < 1) return null;
   const key = rest + ':' + darts + ':' + doubleOut;
@@ -2184,7 +2259,7 @@ const S = Object.assign({ role: null, code: null, joinCode: '', name: defaultNam
 // Ab Version 3: standardmäßig 1080p, die Auswertung schneidet ohnehin nur die Scheibe aus
 if (!S.v3) { S.v3 = true; if (S.res === '1280x720') S.res = '1920x1080'; LS.set('dct_settings', S); }
 const saveS = () => LS.set('dct_settings', S);
-const APP_VERSION = '13-test1';
+const APP_VERSION = '13-test2';
 if (!S.devId) { S.devId = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join(''); saveS(); }
 let calib = LS.get('dct_calib', null);
 const det = new Detector();
@@ -2690,14 +2765,16 @@ function addDart(d, source, extra) {
 }
 
 function nextTurn(auto, sure = true) {
-  rec.commit(game.visit, sure);
+  rec.commit(game.visit, sure); stats.commit();
   const wasOpen = game.vstate === 'open' && game.visit.length > 0;
   if (game.winner !== null) { game.nextLeg(); say(game.players.length > 1 ? game.player().name + ' beginnt' : ''); changed(); return; }
   const r = game.nextTurn();
   const parts = [];
   if (wasOpen && S.voice && (game.mode === 'x01' || game.mode === 'elim')) parts.push(r.total === 0 ? 'Keine Punkte' : String(r.total));
+  if (r.done) parts.push(r.done);
   if (r.victims && r.victims.length) parts.push(r.victims.join(' und ') + ' zurück auf null');
   if (game.players.length > 1 && S.voice) parts.push(game.player().name);
+  if (S.voice && game.task()) parts.push(game.task());
   if (parts.length) say(parts.join('. '));
   changed();
   if (auto) toast('Nächster Spieler: ' + game.player().name);
@@ -2853,7 +2930,8 @@ function renderPills() {
   for (const r of remotes.values()) h += camPill(r.name, r.ready && now - r.seen < 3500, now - r.seen < 3500 ? r.text : 'Offline', r.fps);
   if (!h) h = S.role === 'host' ? '<span class="chip warn"><i></i>Noch keine Kamera gekoppelt</span>' : '';
   if (S.rec) h += `<span class="chip ${rec.failed ? 'err' : 'ok'}"><i></i>Messung: ${rec.total()} Würfe</span>`;
-  $('pills').innerHTML = h;
+  h += '<button class="chip" id="statBtn" style="color:var(--tint)">Statistik</button>';
+  if ($('pills').innerHTML !== h) $('pills').innerHTML = h;
 }
 
 function renderHud() {
@@ -2873,8 +2951,8 @@ function render() {
   renderPills();
   const v = game.view(), cp = v.players[v.cur];
   $('gameTitle').textContent = v.title;
-  $('gameSub').textContent = v.winner !== null ? 'Leg beendet' : `Runde ${v.round}` + (v.players.length > 1 ? ` · ${cp.name}` : '');
-  const lastTxt = (p) => !p.last ? '' : p.last.bust ? '<span class="bad">zuletzt überworfen</span>' : `<span>zuletzt ${p.last.total}${v.mode === 'atc' ? ' Treffer' : ''}</span>`;
+  $('gameSub').textContent = v.winner !== null ? (TRAIN_ROUNDS[v.mode] ? 'Training beendet' : 'Leg beendet') : `Runde ${v.round}` + (v.players.length > 1 ? ` · ${cp.name}` : '');
+  const lastTxt = (p) => !p.last ? '' : p.last.bust ? '<span class="bad">zuletzt überworfen</span>' : `<span>zuletzt ${p.last.total}${v.mode === 'atc' || v.mode === 'tdbl' ? ' Treffer' : ''}</span>`;
   const legs = (p) => v.players.length > 1 || p.legs ? `<span class="legs">Legs ${p.legs}</span>` : '';
   let html = '';
   if (v.mode === 'cricket') {
@@ -2890,6 +2968,7 @@ function render() {
       if (v.mode === 'x01') meta = `<span>Ø ${p.avg.toFixed(1)}</span>${lastTxt(p)}${p.started ? '' : '<span class="bad">braucht Double-In</span>'}`;
       if (v.mode === 'elim') { main = `<div class="sc num">${p.main}<small>/ ${v.opts.target}</small></div>`; meta = `<span>noch ${p.rest}</span><span>Ø ${p.avg.toFixed(1)}</span>${lastTxt(p)}`; }
       if (v.mode === 'atc') { main = `<div class="sc num">${p.main}${p.main === 'Bull' ? '' : '<small>Ziel</small>'}</div><div class="bar"><i style="width:${Math.round(p.progress * 100)}%"></i></div>`; meta = lastTxt(p); }
+      if (p.steps) { main = `<div class="sc num">${p.main}<small>${p.done ? 'Treffer' : v.mode === 'tdbl' ? 'Ziel' : 'Rest'}</small></div><div class="bar"><i style="width:${Math.round(p.progress * 100)}%"></i></div>`; meta = `<span>${p.hits} ${v.mode === 'tdbl' ? 'Treffer' : 'geschafft'}</span><span>${v.mode === 'tdbl' ? 'Doppel' : 'Aufgabe'} ${p.step} von ${p.steps}</span>`; }
       return `<div class="pl ${i === v.cur ? 'cur' : ''}"><div class="nm"><span>${esc(p.name)}</span>${legs(p)}</div>${main}<div class="meta">${meta}</div></div>`;
     }).join('');
   }
@@ -2900,7 +2979,7 @@ function render() {
   for (let i = 0; i < 3; i++) {
     const d = v.visit[i];
     if (d) {
-      const cls = (d.score === 0 ? 'miss' : (v.mode === 'atc' || v.mode === 'cricket') && d.counts ? 'hit' : '') + (d.unsure ? ' unsure' : '');
+      const cls = (d.score === 0 ? 'miss' : (v.mode === 'atc' || v.mode === 'cricket' || v.mode === 'tdbl') && d.counts ? 'hit' : '') + (d.unsure ? ' unsure' : '');
       const sub = d.unsure ? 'prüfen? · ' + esc(d.unsure) : esc(d.source) + (d.method ? ' · ' + esc(d.method) : '');
       s += `<button class="slot ${cls} ${i === flashIndex ? 'new' : ''}" data-i="${i}"><span class="l">${esc(d.label)}</span><span class="s">${sub}</span></button>`;
     } else s += `<div class="slot empty"><span class="l">–</span><span class="s">Pfeil ${i + 1}</span></div>`;
@@ -2914,14 +2993,14 @@ function render() {
   msg.className = v.vstate === 'bust' ? 'bust' : v.vstate === 'won' ? 'won' : /fliegt|fliegen|zurück/.test(v.msg || '') ? 'hot' : '';
   $('checkout').innerHTML = v.checkout ? '<span class="tag">Checkout</span>' + v.checkout.map(c => `<span class="d">${esc(c)}</span>`).join('')
     : v.mode === 'atc' && v.vstate === 'open' ? `<span class="tag">Ziel</span><span class="d">${v.target > 20 ? 'Bull' : v.target}</span>` : '';
-  $('nextBtn').textContent = v.winner !== null ? 'Nächstes Leg' : rec.wait ? 'Stimmt, weiter' : 'Weiter';
+  $('nextBtn').textContent = v.winner !== null ? (TRAIN_ROUNDS[v.mode] ? 'Nochmal' : 'Nächstes Leg') : rec.wait ? 'Stimmt, weiter' : 'Weiter';
   if (rec.wait) $('msg').textContent = 'Stimmt alles? Falsche Pfeile antippen.';
   $('undoBtn').disabled = !v.canUndo;
   // Scheibe: Treffer und Ziele
   const hits = v.visit.filter(d => d.pos);
   $('hits').innerHTML = hits.map((d, i) => `<circle class="hit ${i === hits.length - 1 ? 'last' : ''}" cx="${d.pos[0]}" cy="${-d.pos[1]}" r="7"/>`).join('');
   let glow = [];
-  if (v.mode === 'atc' && v.target) glow = [v.target > 20 ? 25 : v.target];
+  if ((v.mode === 'atc' || v.mode === 'tdbl') && v.target) glow = [v.target > 20 ? 25 : v.target];
   if (v.mode === 'cricket') glow = [20, 19, 18, 17, 16, 15, 25].filter(n => cp.marks[n] < 3);
   $('glow').innerHTML = glow.map(n => n === 25 ? `<circle class="glow" r="${R.bullOut + 2}"/>` : segPath(n)).join('');
 }
@@ -3186,7 +3265,7 @@ function openKeypad(index) {
   if (cur && cur.unsure) $('kpTitle').textContent = `Pfeil ${index + 1}: ${cur.label}?`;
   $('keypad').classList.remove('hidden'); $('scrim').classList.remove('hidden');
 }
-function closeSheets() { ['keypad', 'menu', 'newGame', 'scrim'].forEach(id => $(id).classList.add('hidden')); }
+function closeSheets() { ['keypad', 'menu', 'newGame', 'statSheet', 'scrim'].forEach(id => $(id).classList.add('hidden')); }
 function setKpMult(m) { kpMult = m; $('kpMult').querySelectorAll('[data-m]').forEach(b => b.classList.toggle('on', +b.dataset.m === m)); }
 $('kpMult').querySelectorAll('[data-m]').forEach(b => b.onclick = () => setKpMult(+b.dataset.m));
 function kpEnter(d) {
@@ -3428,17 +3507,109 @@ $('mRecClear').onclick = async () => {
 };
 rec.load();
 
+// ------------------------------------------------------------- Statistik je Spieler
+// Jede abgeschlossene Aufnahme wird mit Spielnummer und laufender Nummer gemerkt, damit „Rückgängig“ sie wieder entfernt.
+const stats = {
+  log: LS.get('dct_stats', []),
+  save() { if (this.log.length > 6000) this.log = this.log.slice(-6000); LS.set('dct_stats', this.log); },
+  commit() {
+    const g = game; if (!g.visit.length) return;
+    const p = g.player(), r = g.live();
+    const seq = (g.seq || 0) + 1;   // das Spiel zählt gleich beim Weiterschalten selbst hoch
+    this.log = this.log.filter(e => e.g !== g.gid || e.s < seq);
+    this.log.push({ g: g.gid, s: seq, t: Date.now(), n: p.name, m: g.mode, l: g.leg || 0, d: g.visit.map(d => d.label), b: r.state === 'bust' ? 1 : 0, w: g.winner !== null && g.winner === g.cur ? 1 : 0,
+      r: g.mode === 'x01' ? p.score : g.mode === 'tco' ? g.tasks[p.target - 1] : null, i: g.mode === 'x01' && !p.started ? 1 : 0, o: g.opts.doubleOut ? 1 : 0, k: r.mk, h: r.hits, z: g.mode === 'tdbl' ? p.target : undefined });
+    this.save();
+  },
+  undone() { const n = this.log.length; this.log = this.log.filter(e => e.g !== game.gid || e.s <= (game.seq || 0)); if (this.log.length !== n) this.save(); },
+  names() { const m = new Map(); for (const e of this.log) m.set(e.n, e.t); return [...m.entries()].sort((a, b) => b[1] - a[1]).map(x => x[0]); },
+  of(name) {
+    const s = { pts: 0, darts: 0, legs: 0, best: null, high: 0, c100: 0, c140: 0, c180: 0, tries: 0, hits: 0, days: new Map(), played: new Set(), mk: 0, mkN: 0, atc: 0, atcN: 0, dbl: {}, co: 0, coN: 0 };
+    const legDarts = new Map();
+    for (const e of this.log) {
+      if (e.n !== name) continue;
+      const D = e.d.map(makeDartFromLabel);
+      if (e.m === 'x01') {
+        const key = e.g + '/' + e.l; s.played.add(key);
+        let rest = e.r, on = !e.i, sum = 0;
+        for (const d of D) {
+          if (e.o && on && (rest === 50 || (rest <= 40 && rest >= 2 && rest % 2 === 0))) { s.tries++; if (d.mult === 2 && d.score === rest) s.hits++; }
+          if (!on && d.mult === 2) on = true;
+          if (on) { rest -= d.score; sum += d.score; }
+        }
+        // Beendet zählt mit den geworfenen Pfeilen, jede andere Aufnahme mit drei
+        const n = e.w ? D.length : 3, pts = e.b ? 0 : sum;
+        s.pts += pts; s.darts += n; legDarts.set(key, (legDarts.get(key) || 0) + n);
+        if (pts >= 180) s.c180++; else if (pts >= 140) s.c140++; else if (pts >= 100) s.c100++;
+        if (e.w) { s.legs++; s.high = Math.max(s.high, sum); const q = legDarts.get(key); if (!s.best || q < s.best) s.best = q; }
+        const day = new Date(e.t).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit' }), x = s.days.get(day) || { p: 0, n: 0 };
+        x.p += pts; x.n += n; s.days.set(day, x);
+      } else if (e.m === 'cricket') { s.mk += e.k || 0; s.mkN++; }
+      else if (e.m === 'atc') { s.atc += e.h || 0; s.atcN += D.length; }
+      else if (e.m === 'tdbl') { const q = s.dbl[e.z] || (s.dbl[e.z] = { h: 0, n: 0 }); q.h += e.h || 0; q.n += 3; }
+      else if (e.m === 'tco') { s.coN++; s.co += e.h || 0; }
+    }
+    return s;
+  }
+};
+let statName = null, statClearArmed = 0;
+function openStats() { closeSheets(); statName = game.player().name; if (!stats.names().includes(statName)) statName = stats.names()[0] || null; renderStats(); $('statSheet').classList.remove('hidden'); $('scrim').classList.remove('hidden'); }
+function renderStats() {
+  const ns = stats.names();
+  $('stNames').classList.toggle('hidden', ns.length < 2);
+  $('stNames').innerHTML = ns.map(n => `<button class="chip ${n === statName ? 'sel' : ''}" data-n="${esc(n)}">${esc(n)}</button>`).join('');
+  $('stNames').querySelectorAll('button').forEach(b => b.onclick = () => { statName = b.dataset.n; renderStats(); });
+  if (!statName) { $('stBody').innerHTML = '<div class="group"><div class="cell"><span class="tx" style="color:var(--label2)">Noch keine Aufnahmen. Sobald du spielst, erscheint hier deine Statistik.</span></div></div>'; $('stClear').classList.add('hidden'); return; }
+  $('stClear').classList.remove('hidden');
+  const s = stats.of(statName), f = (v) => v.toFixed(1).replace('.', ','), pc = (a, b) => b ? Math.round(a / b * 100) + ' %' : '–';
+  const row = (a, b, c) => `<div class="cell"><span class="tx">${a}${c ? `<span>${c}</span>` : ''}</span><b class="num">${b}</b></div>`;
+  const box = (t, h) => `<div><p class="gtitle" style="margin-bottom:6px">${t}</p><div class="group">${h}</div></div>`;
+  let h = '';
+  if (s.darts) {
+    h += box('X01', row('Average', f(s.pts / s.darts * 3), 'Punkte je drei Pfeile') + row('Doppelquote', pc(s.hits, s.tries), `${s.hits} von ${s.tries} Pfeilen auf ein mögliches Schluss-Doppel`) +
+      row('Gewonnene Legs', `${s.legs} von ${s.played.size}`) + (s.best ? row('Bestes Leg', s.best + ' Pfeile') + row('Höchstes Finish', s.high) : '') + row('100+ · 140+ · 180', `${s.c100} · ${s.c140} · ${s.c180}`));
+    const days = [...s.days.entries()].slice(-10).map(([d, x]) => [d, x.p / x.n * 3]);
+    if (days.length > 1) h += `<div><p class="gtitle" style="margin-bottom:6px">Average je Spieltag</p><div class="group"><div class="cell">${trend(days)}</div></div></div>`;
+  }
+  let o = '';
+  if (s.mkN) o += row('Cricket', f(s.mk / s.mkN), 'Marks je Aufnahme');
+  if (s.atcN) o += row('Around the Clock', pc(s.atc, s.atcN), 'Pfeile im Ziel');
+  if (o) h += box('Andere Spiele', o);
+  const D = Object.entries(s.dbl);
+  if (D.length || s.coN) {
+    const all = D.reduce((a, [, q]) => [a[0] + q.h, a[1] + q.n], [0, 0]), nm = (z) => +z > 20 ? 'Bull' : 'D' + z;
+    h += box('Training', (D.length ? row('Doppel', pc(all[0], all[1]), `${all[0]} Treffer mit ${all[1]} Pfeilen`) + `<div class="cell"><div class="dbls">${D.sort((a, b) => a[0] - b[0]).map(([z, q]) => `<span><b>${nm(z)}</b>${pc(q.h, q.n)}</span>`).join('')}</div></div>` : '') + (s.coN ? row('Checkouts', pc(s.co, s.coN), `${s.co} von ${s.coN} geschafft`) : ''));
+  }
+  $('stBody').innerHTML = h || '<div class="group"><div class="cell"><span class="tx" style="color:var(--label2)">Noch keine Werte</span></div></div>';
+}
+// kleine Verlaufslinie mit erstem, letztem und höchstem Wert
+function trend(v) {
+  const W = 320, H = 130, l = 14, r = 14, t = 26, b = 38, ys = v.map(x => x[1]), hi = Math.max(...ys), lo = Math.min(...ys), span = Math.max(5, hi - lo);
+  const P = v.map((x, i) => [l + (W - l - r) * i / (v.length - 1), t + (H - t - b) * (1 - (x[1] - lo) / span)]), last = v.length - 1, f = (q) => q.toFixed(1).replace('.', ',');
+  const lab = new Set([0, last, ys.indexOf(hi)]);
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Average je Spieltag"><polyline points="${P.map(p => p.map(q => q.toFixed(1)).join()).join(' ')}" fill="none" stroke="var(--tint)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>` +
+    P.map((p, i) => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="4" fill="var(--tint)"/>` + (lab.has(i) ? `<text x="${p[0].toFixed(1)}" y="${(p[1] + ((P[i - 1] || p)[1] < p[1] - 4 || (P[i + 1] || p)[1] < p[1] - 4 ? 20 : -10)).toFixed(1)}" text-anchor="${i === 0 ? 'start' : i === last ? 'end' : 'middle'}" font-size="13" font-weight="600" fill="var(--label)">${f(v[i][1])}</text>` : '')).join('') +
+    `<text x="${l}" y="${H - 4}" font-size="12" fill="var(--label2)">${v[0][0]}</text><text x="${W - r}" y="${H - 4}" text-anchor="end" font-size="12" fill="var(--label2)">${v[last][0]}</text></svg>`;
+}
+$('pills').addEventListener('click', (e) => { if (e.target.closest('#statBtn')) openStats(); }); $('stClose').onclick = closeSheets;
+$('stClear').onclick = () => {
+  if (Date.now() - statClearArmed > 4000) { statClearArmed = Date.now(); $('stClear').textContent = 'Wirklich löschen? Nochmal tippen'; setTimeout(() => { $('stClear').textContent = 'Statistik dieses Spielers löschen'; }, 4000); return; }
+  statClearArmed = 0; stats.log = stats.log.filter(e => e.n !== statName); stats.save(); $('stClear').textContent = 'Statistik dieses Spielers löschen'; statName = stats.names()[0] || null; renderStats();
+};
+
 // ------------------------------------------------------------- Neues Spiel
-const NG = { mode: 'x01', start: 501, target: 301, dout: true, din: false, steps: false, names: [] };
+const NG = { mode: 'x01', start: 501, target: 301, dout: true, din: false, steps: false, level: 1, names: [] };
 const NG_HINTS = {
   x01: 'Von der Startzahl auf genau 0 spielen.',
   cricket: 'Drei Treffer schließen eine Zahl (Double = 2, Triple = 3). Weitere Treffer geben Punkte, solange ein Gegner die Zahl noch offen hat. Gewonnen hat, wer alles geschlossen hat und vorne liegt.',
   atc: 'Jede Zahl von 1 bis 20 der Reihe nach treffen, egal ob Single, Double oder Triple. Zum Schluss das Bull.',
+  tdbl: 'Der Reihe nach auf jedes Doppel von 1 bis 20 und zum Schluss aufs Bull, je drei Pfeile. Es zählen die Treffer.',
+  tco: 'Zehn Restzahlen. Du hast jeweils drei Pfeile, um mit einem Doppel auf genau 0 zu kommen.',
   elim: 'Alle starten bei 0 und zählen hoch bis genau zur Zielzahl. Wer mit seiner Aufnahme den Stand eines Gegners erreicht, schickt ihn zurück auf 0. Überwerfen zählt nicht.'
 };
 function openNewGame() {
   const o = game.opts || {};
-  Object.assign(NG, { mode: game.mode || 'x01', start: o.start || 501, target: o.target || 301, dout: o.doubleOut !== false, din: !!o.doubleIn, steps: !!o.atcSteps, names: game.players.map(p => p.name) });
+  Object.assign(NG, { mode: game.mode || 'x01', start: o.start || 501, target: o.target || 301, dout: o.doubleOut !== false, din: !!o.doubleIn, steps: !!o.atcSteps, level: +o.level || 1, names: game.players.map(p => p.name) });
   renderNewGame();
   $('newGame').classList.remove('hidden'); $('scrim').classList.remove('hidden');
 }
@@ -3446,7 +3617,8 @@ function renderNewGame() {
   $('ngModes').querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('sel', b.dataset.mode === NG.mode));
   $('ngStarts').querySelectorAll('button').forEach(b => b.classList.toggle('on', +b.dataset.st === NG.start));
   $('ngTargets').querySelectorAll('button').forEach(b => b.classList.toggle('on', +b.dataset.tg === NG.target));
-  const show = { ngStartRow: NG.mode === 'x01', ngDinRow: NG.mode === 'x01', ngDoutRow: NG.mode === 'x01' || NG.mode === 'elim', ngTargetRow: NG.mode === 'elim', ngStepsRow: NG.mode === 'atc' };
+  const show = { ngStartRow: NG.mode === 'x01', ngDinRow: NG.mode === 'x01', ngDoutRow: NG.mode === 'x01' || NG.mode === 'elim', ngTargetRow: NG.mode === 'elim', ngStepsRow: NG.mode === 'atc', ngLevelRow: NG.mode === 'tco' };
+  $('ngLevels').querySelectorAll('button').forEach(b => b.classList.toggle('on', +b.dataset.lv === NG.level));
   for (const [id, on] of Object.entries(show)) $(id).classList.toggle('hidden', !on);
   $('ngOpts').querySelector('.group').classList.toggle('hidden', !Object.values(show).some(Boolean));
   $('ngDout').checked = NG.dout; $('ngDin').checked = NG.din; $('ngSteps').checked = NG.steps;
@@ -3460,13 +3632,15 @@ function renderNewGame() {
 $('ngModes').querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { NG.mode = b.dataset.mode; renderNewGame(); });
 $('ngStarts').querySelectorAll('button').forEach(b => b.onclick = () => { NG.start = +b.dataset.st; renderNewGame(); });
 $('ngTargets').querySelectorAll('button').forEach(b => b.onclick = () => { NG.target = +b.dataset.tg; renderNewGame(); });
+$('ngLevels').querySelectorAll('button').forEach(b => b.onclick = () => { NG.level = +b.dataset.lv; renderNewGame(); });
 $('ngDout').onchange = () => { NG.dout = $('ngDout').checked; };
 $('ngDin').onchange = () => { NG.din = $('ngDin').checked; };
 $('ngSteps').onchange = () => { NG.steps = $('ngSteps').checked; };
 $('ngCancel').onclick = closeSheets;
 $('ngStart').onclick = () => {
-  game.newGame(NG.names, { mode: NG.mode, start: NG.start, target: NG.target, doubleOut: NG.dout, doubleIn: NG.din, atcSteps: NG.steps });
-  changed(); closeSheets(); say(game.player().name + ' beginnt');
+  if (game.winner !== null) stats.commit();
+  game.newGame(NG.names, { mode: NG.mode, start: NG.start, target: NG.target, doubleOut: NG.dout, doubleIn: NG.din, atcSteps: NG.steps, level: NG.level });
+  changed(); closeSheets(); say([game.player().name + ' beginnt', game.task()].filter(Boolean).join('. '));
 };
 $('newBtn').onclick = openNewGame;
 $('mUnsure').querySelectorAll('button').forEach(b => b.onclick = () => { S.unsure = b.dataset.u; saveS(); openMenu(); });
@@ -3491,7 +3665,7 @@ $('mRole').onclick = () => {
 
 // ------------------------------------------------------------- Bedienung
 $('addBtn').onclick = () => openKeypad(null);
-$('undoBtn').onclick = () => { if (game.undo()) changed(); };
+$('undoBtn').onclick = () => { if (game.undo()) { stats.undone(); changed(); } };
 $('nextBtn').onclick = () => nextTurn(false);
 $('menuBtn').onclick = openMenu; $('menuBtn2').onclick = openMenu;
 $('calBtn').onclick = () => { if (!localCamActive()) toast(S.role === 'host' ? 'Eigene Kamera ist aus (Menü → Kamera mitbenutzen). Gekoppelte Kameras kalibriert man auf dem jeweiligen Gerät.' : 'Kamera läuft nicht'); else enterCalib(); };
@@ -3609,7 +3783,7 @@ function runCommand(c) {
       if (i < 0 || i >= game.visit.length) { say('Kein Pfeil zum Löschen'); return; }
       rec.removed(game.visit[i]); game.removeDart(i); changed(); say(`Pfeil ${i + 1} gelöscht`); break;
     }
-    case 'undo': if (game.undo()) { changed(); say('Rückgängig'); } break;
+    case 'undo': if (game.undo()) { stats.undone(); changed(); say('Rückgängig'); } break;
     case 'ok': {
       const u = game.visit.filter(d => d.unsure);
       for (const d of u) { if (d.source === 'Kamera') learn.record(d, d); delete d.unsure; }
@@ -3617,12 +3791,13 @@ function runCommand(c) {
       break;
     }
     case 'next': nextTurn(false); break;
-    case 'new': game.newGame(game.players.map(p => p.name), game.opts); changed(); say('Neues Spiel. ' + game.player().name + ' beginnt'); break;
+    case 'new': if (game.winner !== null) stats.commit(); game.newGame(game.players.map(p => p.name), game.opts); changed(); say('Neues Spiel. ' + game.player().name + ' beginnt'); break;
     case 'rest': {
       const v = game.view(), p = v.players[v.cur], n = game.player().name;
       if (v.mode === 'x01') say(`${n}, Rest ${p.main}` + (v.checkout ? '. ' + v.checkout.map(l => spoken(makeDartFromLabel(l))).join(', ') : ''));
       else if (v.mode === 'elim') say(`${n}, noch ${p.rest}` + (v.checkout ? '. ' + v.checkout.map(l => spoken(makeDartFromLabel(l))).join(', ') : ''));
       else if (v.mode === 'atc') say(`${n}, Ziel ${p.main}`);
+      else if (game.task()) say(v.mode === 'tco' ? `Rest ${p.main}` + (v.checkout ? '. ' + v.checkout.map(l => spoken(makeDartFromLabel(l))).join(', ') : '') : game.task());
       else say(`${n}, ${p.main} Punkte`);
       break;
     }
@@ -3689,7 +3864,7 @@ $('micBtn').onclick = () => voiceCtl.toggle();
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && voiceCtl.on && !voiceCtl.rec) voiceCtl.run(); });
 
 // Test-Schnittstelle (für automatisierte Tests mit simulierten Bildern)
-window.DC = { det, feed, rec, drift, doors, locateBoard, zipStore, get calib() { return calib; }, get S() { return S; }, get game() { return game; }, fusion, startRole, remotes, parseCommand, runCommand,
+window.DC = { stats,  det, feed, rec, drift, doors, locateBoard, zipStore, get calib() { return calib; }, get S() { return S; }, get game() { return game; }, fusion, startRole, remotes, parseCommand, runCommand,
   setCalib(c) { calib = c; LS.set('dct_calib', c); det.setCalibration(c); } };
 }
 
