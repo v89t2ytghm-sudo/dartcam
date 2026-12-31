@@ -491,6 +491,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:28px;heigh
         <label class="cell"><span class="tx">Automatisch weiter<span>Nach dem Pfeile-Ziehen ist der Nächste dran</span></span><span class="sw"><input type="checkbox" id="mAuto"><i></i></span></label>
         <label class="cell"><span class="tx">Aufnahme ansagen</span><span class="sw"><input type="checkbox" id="mVoice"><i></i></span></label>
         <label class="cell"><span class="tx">Jeden Pfeil ansagen</span><span class="sw"><input type="checkbox" id="mVoiceEach"><i></i></span></label>
+        <label class="cell"><span class="tx">Stimme<span>Gilt für dieses Gerät</span></span><select id="mVoiceName"></select></label>
         <div class="cell" style="flex-direction:column;align-items:stretch;gap:8px"><span class="tx">Unsichere Pfeile markieren<span>Orange und „bitte prüfen“, wenn ein Pfeil so nah am Draht steckt oder sich die Kameras uneinig sind</span></span><div class="seg" id="mUnsure"><button data-u="off">Aus</button><button data-u="1">bis 1 mm</button><button data-u="2">bis 2 mm</button></div></div>
       </div>
     </div>
@@ -642,7 +643,7 @@ function estimateCamera(Hb2i, w, h) {
   const C = [-dot(r1n, t), -dot(r2o, t), -dot(r3, t)];
   const vp = [f * r3[0] + w / 2 * r3[2], f * r3[1] + h / 2 * r3[2], r3[2]];
   if (!C.every(Number.isFinite)) return null;
-  return { f, foot: [C[0], C[1]], height: Math.abs(C[2]), vp };
+  return { f, foot: [C[0], C[1]], height: Math.abs(C[2]), vp, lam, side: Math.sign(C[2]) || 1 };
 }
 
 function lineIntersection(p1, p2, q1, q2) {
@@ -1288,6 +1289,330 @@ function elongation(pts) {
   return Math.sqrt(l1 / l2);
 }
 
+// ------------------------------------------------ Pfeile auswerten (volle Auflösung)
+// Vergleicht jedes ruhige Bild mit der leeren Scheibe und mit dem letzten ruhigen Bild.
+// Das Bild der leeren Scheibe wird nie durch ein Bild mit steckenden Pfeilen ersetzt.
+class Judge {
+  constructor() { this.reset(); }
+  reset() { this.E = this.P = null; this.n = 0; this.odd = 0; this.tipLen = []; this.lens = []; this.info = {}; }
+
+  static pack(img, pts) {
+    const { width: w, height: h, data: d } = img, n = w * h, c = [new Uint8Array(n), new Uint8Array(n), new Uint8Array(n)];
+    for (let i = 0, j = 0; i < n; i++, j += 4) { c[0][i] = d[j]; c[1][i] = d[j + 1]; c[2][i] = d[j + 2]; }
+    return { w, h, c, pts };
+  }
+
+  setup(I) {
+    const { w, h } = I, P = I.pts.map(p => [p[0] * w, p[1] * h]);
+    this.w = w; this.h = h; this.Hi = homography(calibBoardPoints(), P); this.H = homography(P, calibBoardPoints());
+    this.pose = estimateCamera(this.Hi, w, h);
+    const a = applyH(this.Hi, 0, 170), b = applyH(this.Hi, 0, -170), c = applyH(this.Hi, 170, 0), d = applyH(this.Hi, -170, 0);
+    this.mm = Math.sqrt(Math.hypot(a[0] - b[0], a[1] - b[1]) * Math.hypot(c[0] - d[0], c[1] - d[1])) / 340;   // Pixel je mm
+    const H = this.H, roi = this.roi = new Uint8Array(w * h);   // 2 = Spielfläche, 1 = bis zum Zahlenring
+    let area = 0;
+    for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) {
+      const q = H[6] * x + H[7] * y + H[8], u = (H[0] * x + H[1] * y + H[2]) / q, v = (H[3] * x + H[4] * y + H[5]) / q, r = u * u + v * v;
+      roi[i] = r < 28900 ? 2 : r < 50625 ? 1 : 0; if (roi[i]) area++;
+    }
+    this.area = area;
+  }
+
+  // Bild A so verziehen, dass es auf C liegt: Start über die Netzpunkte, dann feiner Abgleich der Helligkeiten
+  // (6 Werte, Ausreißer wie Pfeile zählen nicht). Liefert auch den Helligkeitsfaktor je Farbe.
+  align(A, C) {
+    const { w, h } = C, roi = this.roi, pa = A.pts.map(p => [p[0] * w, p[1] * h]), pc = C.pts.map(p => [p[0] * w, p[1] * h]);
+    const mid = (p) => [p.reduce((s, q) => s + q[0], 0) / 4, p.reduce((s, q) => s + q[1], 0) / 4], ma = mid(pa), mc = mid(pc);
+    let sa = 0, sb = 0, sn = 0;
+    pc.forEach((p, i) => { const x = p[0] - mc[0], y = p[1] - mc[1], u = pa[i][0] - ma[0], v = pa[i][1] - ma[1]; sa += x * u + y * v; sb += x * v - y * u; sn += x * x + y * y; });
+    const ca = sa / sn, cb = sb / sn;
+    const far = Math.max(...pc.map((p, i) => Math.hypot(p[0] - pa[i][0], p[1] - pa[i][1])));
+    let M = far < 0.7 ? [1, 0, 0, 0, 1, 0] : [ca, -cb, ma[0] - ca * mc[0] + cb * mc[1], cb, ca, ma[1] - cb * mc[0] - ca * mc[1]];
+    const g = this.gains(A, C, M), a = A.c[1], c = C.c[1], gg = g[1], X0 = w / 2, Y0 = h / 2, S = 200;
+    for (let it = 0; it < 6; it++) {
+      const N = Array.from({ length: 6 }, () => new Float64Array(7)), J = new Float64Array(6);
+      const lim = it < 2 ? 60 : 25;
+      for (let y = 4; y < h - 4; y += 4) for (let x = 4 + y % 3; x < w - 4; x += 4) {
+        const i = y * w + x; if (!roi[i]) continue;
+        const u = M[0] * x + M[1] * y + M[2], v = M[3] * x + M[4] * y + M[5], xi = u | 0, yi = v | 0;
+        if (xi < 1 || yi < 1 || xi >= w - 2 || yi >= h - 2) continue;
+        const j = yi * w + xi, fx = u - xi, fy = v - yi, e = c[i] - gg * ((a[j] * (1 - fx) + a[j + 1] * fx) * (1 - fy) + (a[j + w] * (1 - fx) + a[j + w + 1] * fx) * fy);
+        if (e > lim || e < -lim) continue;
+        const dx = gg * (a[j + 1] - a[j - 1] + a[j + w + 1] - a[j + w - 1]) / 4, dy = gg * (a[j + w] - a[j - w] + a[j + w + 1] - a[j - w + 1]) / 4;
+        if (dx * dx + dy * dy < 36) continue;
+        const X = (x - X0) / S, Y = (y - Y0) / S;
+        J[0] = dx * X; J[1] = dx * Y; J[2] = dx; J[3] = dy * X; J[4] = dy * Y; J[5] = dy;
+        for (let p = 0; p < 6; p++) { for (let q = p; q < 6; q++) N[p][q] += J[p] * J[q]; N[p][6] += J[p] * e; }
+      }
+      for (let p = 0; p < 6; p++) for (let q = 0; q < p; q++) N[p][q] = N[q][p];
+      for (let p = 0; p < 6; p++) { N[p][p] += 1e-3 + N[p][p] * 1e-6; }
+      for (let k = 0; k < 6; k++) for (let r = 0; r < 6; r++) { if (r === k) continue; const f = N[r][k] / N[k][k]; for (let q = k; q < 7; q++) N[r][q] -= f * N[k][q]; }
+      const d = N.map((r, k) => r[6] / r[k]);
+      if (!d.every(Number.isFinite) || Math.max(...d.map(Math.abs)) > 8) break;
+      M = [M[0] + d[0] / S, M[1] + d[1] / S, M[2] + d[2] - (d[0] * X0 + d[1] * Y0) / S, M[3] + d[3] / S, M[4] + d[4] / S, M[5] + d[5] - (d[3] * X0 + d[4] * Y0) / S];
+      if (Math.max(...d.map(Math.abs)) < 0.02) break;
+    }
+    return { M, g: this.gains(A, C, M) };
+  }
+  gains(A, C, M) {
+    const { w, h } = C;
+    return [0, 1, 2].map(k => {
+      const hist = new Uint32Array(401); let n = 0;
+      for (let y = 2; y < h; y += 5) for (let x = 2; x < w; x += 5) {
+        const i = y * w + x; if (!this.roi[i]) continue;
+        const u = Math.round(M[0] * x + M[1] * y + M[2]), v = Math.round(M[3] * x + M[4] * y + M[5]);
+        if (u < 0 || v < 0 || u >= w || v >= h) continue;
+        const a = A.c[k][v * w + u], c = C.c[k][i]; if (a < 60 || a > 245 || c > 250) continue;
+        const q = c / a; if (q > 0.5 && q < 1.5) { hist[Math.round((q - 0.5) * 400)]++; n++; }
+      }
+      if (n < 200) return 1;
+      let s = 0; for (let b = 0; b <= 400; b++) { s += hist[b]; if (s >= n / 2) return 0.5 + b / 400; }
+      return 1;
+    });
+  }
+  // Abstand jedes Pixels zu dem, was A an dieser Stelle (und direkt daneben) zeigt. Schatten und Kanten fallen dabei weg.
+  diff(A, C) {
+    const { M, g } = this.align(A, C), { w, h } = C, n = w * h, W = [0, 1, 2].map(() => new Uint8ClampedArray(n)), D = new Uint8Array(n), Q = new Uint8Array(n);
+    for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) {
+      const u = M[0] * x + M[1] * y + M[2], v = M[3] * x + M[4] * y + M[5], xi = Math.floor(u), yi = Math.floor(v);
+      if (xi < 0 || yi < 0 || xi >= w - 1 || yi >= h - 1) { W[0][i] = C.c[0][i]; W[1][i] = C.c[1][i]; W[2][i] = C.c[2][i]; continue; }
+      const j = yi * w + xi, fx = u - xi, fy = v - yi, p = (1 - fx) * (1 - fy), q = fx * (1 - fy), r = (1 - fx) * fy, s = fx * fy;
+      for (let k = 0; k < 3; k++) { const a = A.c[k]; W[k][i] = g[k] * (a[j] * p + a[j + 1] * q + a[j + w] * r + a[j + w + 1] * s); }
+    }
+    const c0 = C.c[0], c1 = C.c[1], c2 = C.c[2], [a0, a1, a2] = W;
+    for (let y = 1; y < h - 1; y++) for (let x = 1, i = y * w + 1; x < w - 1; x++, i++) {
+      if (Math.max(Math.abs(c0[i] - a0[i]), Math.abs(c1[i] - a1[i]), Math.abs(c2[i] - a2[i])) < 7) continue;
+      let d = 0;
+      for (let k = 0; k < 3; k++) {
+        const a = W[k]; let lo = a[i], hi = lo;
+        for (let r = i - w - 1, e = 0; e < 3; e++, r += w) { const p = a[r], q = a[r + 1], z = a[r + 2]; if (p < lo) lo = p; if (p > hi) hi = p; if (q < lo) lo = q; if (q > hi) hi = q; if (z < lo) lo = z; if (z > hi) hi = z; }
+        const v = C.c[k][i]; if (v - hi > d) d = v - hi; if (lo - v > d) d = lo - v;
+      }
+      if (d <= 0) continue;
+      Q[i] = d;   // ohne Schattenregel
+      // Schatten: alle Farben um etwa denselben Faktor dunkler
+      const b = a0[i] + a1[i] + a2[i];
+      if (b > 150) {
+        const k0 = (c0[i] + 3) / (a0[i] + 3), k1 = (c1[i] + 3) / (a1[i] + 3), k2 = (c2[i] + 3) / (a2[i] + 3), m = (c0[i] + c1[i] + c2[i]) / b;
+        if (m > 0.42 && m < 1 && Math.max(Math.abs(k0 - m), Math.abs(k1 - m), Math.abs(k2 - m)) < 0.13 * m + 6 / b * 3) {
+          // Schatten ist glatt, die Rillen eines Barrels nicht
+          let lo = m, hi = m;
+          if (x > 2 && y > 2 && x < w - 3 && y < h - 3) for (const o of [-2, 2, -2 * w, 2 * w, -w - 1, w + 1, 1 - w, w - 1]) { const j = i + o, e = (c0[j] + c1[j] + c2[j] + 6) / (a0[j] + a1[j] + a2[j] + 6); if (e < lo) lo = e; if (e > hi) hi = e; }
+          if (hi - lo < 0.1) d = Math.min(d, 6);
+        }
+      }
+      D[i] = d;
+    }
+    return { D, Q, W, M };
+  }
+
+  // Wie wenig sehen die geänderten Stellen nach Scheibe aus? (Abstand zur Farbe, die das Feld dort haben muss)
+  alien(c, mask) {
+    const { w, h, H, roi } = this, S = [[], [], [], []], cls = (i) => {
+      const x = i % w, y = (i / w) | 0, q = H[6] * x + H[7] * y + H[8], u = (H[0] * x + H[1] * y + H[2]) / q, v = (H[3] * x + H[4] * y + H[5]) / q, r = Math.hypot(u, v);
+      if (r < 20 || r > 167) return -1;
+      const a = (((90 - Math.atan2(v, u) * 180 / Math.PI) / 18) % 20 + 20) % 20, s = Math.round(a) % 20, e = Math.abs(a - Math.round(a));
+      if (e > 0.42 || Math.abs(r - 99) < 2 || Math.abs(r - 107) < 2 || Math.abs(r - 162) < 2) return -1;
+      const ring = (r > 99 && r < 107) || r > 162; return (ring ? 2 : 0) + (s % 2);
+    };
+    if (!this.cols) {
+      for (let i = 0; i < roi.length; i += 37) if (roi[i] === 2) { const k = cls(i); if (k >= 0) S[k].push(i); }
+      const med = (l, a) => { const v = l.map(i => a[i]).sort((p, q) => p - q); return v[v.length >> 1] || 0; };
+      this.cols = S.map(l => this.E.c.map(a => med(l, a)));
+    }
+    let bad = 0, n = 0;
+    for (let i = 0; i < mask.length; i += 3) { if (!mask[i] || roi[i] !== 2) continue; const k = cls(i); if (k < 0) continue; const m = this.cols[k]; n++; if (Math.max(Math.abs(c[0][i] - m[0]), Math.abs(c[1][i] - m[1]), Math.abs(c[2][i] - m[2])) > 55) bad++; }
+    return n > 20 ? bad / n : null;
+  }
+
+  // Ruhiges Bild auswerten. Ergebnis: { type: 'empty' | 'same' | 'dart' | 'takeout' | 'blocked' | 'odd', ... }
+  look(img, pts) {
+    const C = Judge.pack(img, pts);
+    if (!this.E || this.E.w !== C.w || this.E.h !== C.h) { this.reset(); this.E = this.P = C; this.setup(C); this.n = 0; return { type: 'empty', first: true }; }
+    this.setup(C);
+    const { w, h, roi, mm } = this, T = this.T || 22, minA = 25 * mm * mm;
+    const dE = this.diff(this.E, C), mE = new Uint8Array(w * h);
+    let nE = 0; for (let i = 0; i < mE.length; i++) if (dE.D[i] > T) { mE[i] = 1; if (roi[i]) nE++; }
+    this.info = { nE: nE / this.area };
+    if (nE > 0.3 * this.area) {
+      // Hand im Bild – oder das Licht hat sich stark geändert. Sieht alles nach Scheibe aus, gilt das Bild als neuer Ausgangspunkt.
+      if (++this.odd >= 3) {
+        const old = this.E; this.E = C; this.cols = null; const a = this.alien(C.c, this.roi);
+        if (a !== null && a < 0.06) { this.P = C; this.odd = 0; this.n = 0; return { type: 'empty', first: true }; }
+        this.E = old; this.cols = null;
+      }
+      return { type: 'blocked' };
+    }
+    const comps = (m) => { const k = Math.max(1, Math.round(0.8 * mm)), q = shrink(grow(m, w, h, k), w, h, k); return components(q, w, h, roi).filter(c => c.inRoi > minA / 3); };
+    const cE = comps(open1(mE, w, h));
+    const sum = cE.reduce((s, c) => s + c.n, 0);
+    this.info.cE = cE.map(c => c.n);
+    if (sum < minA) {
+      const had = this.n || this.P !== this.E; this.odd = 0; this.E = this.P = C; this.cols = null; this.n = 0;
+      return { type: had ? 'takeout' : 'empty' };
+    }
+    const mC = new Uint8Array(w * h); for (const c of cE) for (let i = 0; i < c.n; i++) mC[c.pts[2 * i + 1] * w + c.pts[2 * i]] = 1;
+    // War die „leere“ Scheibe gar nicht leer? Dann sieht das jetzige Bild mehr nach Scheibe aus als das gemerkte.
+    const aE = this.alien(dE.W, mC), aC = this.alien(C.c, mC);
+    this.info.alien = [aE, aC];
+    if (aE !== null && aC !== null && aE > 0.35 && aC < 0.6 * aE) { this.E = this.P = C; this.cols = null; this.n = 0; return { type: 'takeout', healed: true }; }
+    const same = this.P === this.E, dP = same ? dE : this.diff(this.P, C), mN = new Uint8Array(w * h);
+    if (same) mN.set(mE); else for (let i = 0; i < mN.length; i++) if (dP.D[i] > T && mE[i]) mN[i] = 1;
+    // Wo steckte vorher schon ein Pfeil? (Maske des letzten Bildes, auf dieses Bild übertragen)
+    if (!same) { const o = new Uint8Array(w * h), m = dP.M, a = this.P.occ; if (a) for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) { const u = Math.round(m[0] * x + m[1] * y + m[2]), v = Math.round(m[3] * x + m[4] * y + m[5]); if (u >= 0 && v >= 0 && u < w && v < h) o[i] = a[v * w + u]; } dE.older = o; }
+    C.occ = this.covered(dE);
+    if (this.debug) this.dbg = { dP, mN };
+    const cN = comps(open1(mN, w, h)), big = cN.reduce((s, c) => s + c.n, 0);
+    this.info.cN = cN.map(c => c.n);
+    // Ein Pfeil hat immer ein größeres zusammenhängendes Stück, Kantenreste nach einem Wackler nicht
+    if (big < minA || Math.max(...cN.map(c => c.n)) < 100 * mm * mm) {
+      this.odd = 0;
+      // nichts Neues: gleich geblieben oder einzelne Pfeile gezogen
+      this.P = C; return { type: 'same' };
+    }
+    const r = this.dart(cN, C, dE, dP, mN);
+    this.info.why = r.why;
+    if (r.why) {
+      // Kein Pfeil zu erkennen (z. B. Hand im Bild): noch einmal hinschauen, erst dann als neuen Stand merken
+      if (++this.odd >= 3) { this.odd = 0; this.P = C; }
+      return { type: 'odd', why: r.why };
+    }
+    this.odd = 0;
+    this.P = C; this.n++;
+    return { type: 'dart', ...r };
+  }
+
+  covered(dE) {
+    const { w, h, mm } = this, o = new Uint8Array(w * h), k = Math.round(4 * mm);
+    for (let i = 0; i < o.length; i++) if (dE.D[i] > 11) o[i] = 1;
+    return shrink(grow(open1(o, w, h), w, h, k), w, h, k);
+  }
+
+  // Pfeil vermessen: Achse durch Barrel und Schaft, dann entlang der Achse bis zur Spitze
+  dart(cN, C, dE, dP, mN) {
+    const { w, h, mm, pose } = this;
+    if (!pose) return { why: 'keine Kameralage' };
+    cN.sort((a, b) => b.n - a.n);
+    // Richtung, in die ein senkrecht steckender Pfeil an dieser Stelle zeigt
+    const foot = pose.foot, out = (x, y) => {
+      const b = applyH(this.H, x, y), t = applyH(this.Hi, b[0] + (b[0] - foot[0]) * 0.02, b[1] + (b[1] - foot[1]) * 0.02), dx = t[0] - x, dy = t[1] - y, n = Math.hypot(dx, dy) || 1; return [dx / n, dy / n];
+    };
+    const s = cN[0], cx = s.sx / s.n, cy = s.sy / s.n, d0 = out(cx, cy), L = 170 * mm;
+    // Teile sammeln, die in dieser Richtung hintereinander liegen
+    let pts = [];
+    for (const c of cN) { const ox = c.sx / c.n - cx, oy = c.sy / c.n - cy, t = ox * d0[0] + oy * d0[1], q = Math.abs(-ox * d0[1] + oy * d0[0]); if (c === s || (Math.abs(t) < L && q < 0.45 * Math.abs(t) + 6 * mm)) { for (let i = 0; i < c.n; i++) pts.push([c.pts[2 * i], c.pts[2 * i + 1]]); } }
+    if (pts.length > 0.12 * this.area) return { why: 'zu groß' };
+    // Achse: Gerade mit den meisten Pfeil-Pixeln in einem schmalen Streifen, Richtung höchstens 40° neben der erwarteten
+    const base = Math.atan2(d0[1], d0[0]), step = Math.max(1, Math.floor(pts.length / 2500)), sp = pts.filter((_, i) => i % step === 0);
+    let best = null; const hw = 3.2 * mm;
+    const scan = (a0, a1, da, o0, o1, dw) => {
+      for (let a = a0; a <= a1 + 1e-9; a += da) {
+        const ux = Math.cos(a), uy = Math.sin(a), bins = new Map();
+        const pr = sp.map(p => [(p[0] - cx) * ux + (p[1] - cy) * uy, -(p[0] - cx) * uy + (p[1] - cy) * ux]);
+        for (let o = o0; o <= o1; o += dw) {
+          // Länge zählt, nicht Fläche: jedes Stück der Achse höchstens einmal
+          const nb = Math.ceil(400 * mm / 3), cnt = new Float32Array(nb), wid = new Float32Array(nb);
+          for (const [t, q] of pr) { const b = Math.floor(t / 3 + nb / 2); if (b < 0 || b >= nb) continue; const e = Math.abs(q - o); if (e <= hw) cnt[b] += 1 - 0.7 * e / hw; else if (e < 2.4 * hw) wid[b]++; }
+          let v = 0; const full = 5 * hw / step; for (let b = 0; b < nb; b++) v += Math.min(1, cnt[b] / full * 2.2) * (wid[b] * 1 > cnt[b] ? 0.45 : 1);
+          if (!best || v > best.v) best = { v, a, o };
+        }
+      }
+    };
+    const D = Math.PI / 180;
+    scan(base - 40 * D, base + 40 * D, 2 * D, -14 * mm, 14 * mm, 1.5 * mm);
+    { const b = best; best = null; scan(b.a - 2 * D, b.a + 2 * D, 0.5 * D, b.o - 1.5 * mm, b.o + 1.5 * mm, 0.4 * mm); }
+    const ux = Math.cos(best.a), uy = Math.sin(best.a), nx = -uy, ny = ux, ox = cx + nx * best.o, oy = cy + ny * best.o;
+    return this.measure({ ux, uy, nx, ny, ox, oy, cx, cy }, pts, C, dE, dP);
+  }
+
+  // Bildpixel je mm auf der Scheibe (für das Zusammenführen mehrerer Kameras)
+  jac(b) { const p = applyH(this.Hi, b[0], b[1]), q = applyH(this.Hi, b[0] + 1, b[1]), r = applyH(this.Hi, b[0], b[1] + 1); return [q[0] - p[0], q[1] - p[1], r[0] - p[0], r[1] - p[1]].map(v => +v.toFixed(3)); }
+  // Länge im Bild (Pixel) eines senkrecht stehenden Stabs von L mm an der Bildstelle p
+  rod(p, L) {
+    const { Hi, pose } = this, b = applyH(this.H, p[0], p[1]), q = [0, 3, 6].map(k => pose.lam * (Hi[k] * b[0] + Hi[k + 1] * b[1] + Hi[k + 2]));
+    const s = pose.side * L, z = q[2] + s * pose.vp[2]; if (Math.abs(z) < 1e-9) return 0;
+    return Math.hypot((q[0] + s * pose.vp[0]) / z - p[0], (q[1] + s * pose.vp[1]) / z - p[1]);
+  }
+
+  measure(A, pts, C, dE, dP) {
+    const { w, h, mm } = this, { ux, uy, nx, ny, ox, oy } = A, hw = 3.6 * mm;
+    const smp = (a, x, y) => { const xi = Math.floor(x), yi = Math.floor(y); if (xi < 0 || yi < 0 || xi >= w - 1 || yi >= h - 1) return 0; const j = yi * w + xi, fx = x - xi, fy = y - yi; return (a[j] * (1 - fx) + a[j + 1] * fx) * (1 - fy) + (a[j + w] * (1 - fx) + a[j + w + 1] * fx) * fy; };
+    // Belegung entlang der Achse: neu (dieser Pfeil) oder verdeckt (hier steckt schon einer davor)
+    const older = dP === dE ? null : dE.older, T0 = -190 * mm, T1 = 190 * mm, st = 1, occ = [];
+    for (let t = T0; t <= T1; t += st) {
+      let n = 0, c = 0, k = 0;
+      for (let q = -hw; q <= hw; q += 0.7) { const x = Math.round(ox + ux * t + nx * q), y = Math.round(oy + uy * t + ny * q); k++; if (x < 0 || y < 0 || x >= w || y >= h) continue; const i = y * w + x; if (dP.D[i] > 13) n++; if (older && older[i]) c++; }
+      occ.push({ t, on: n * 0.7 > 1.3 * mm, cov: c > 0.5 * k });
+    }
+    // Start: dichteste Stelle aus der Maske
+    const pr = pts.map(p => { const x = p[0] - ox, y = p[1] - oy; return [x * ux + y * uy, x * nx + y * ny]; }).filter(p => Math.abs(p[1]) < hw).sort((a, b) => a[0] - b[0]);
+    if (pr.length < 20 * mm) return { why: 'zu kurz' };
+    const k0i = Math.round((pr[pr.length >> 1][0] - T0) / st), gapMax = 16 * mm;
+    const walk = (dir) => { let last = k0i, gap = 0, run = 0; for (let k = k0i; k >= 0 && k < occ.length; k += dir) { if (occ[k].on) { if (++run >= 2 * mm) last = k; gap = gap > 3 * mm && run < 3 * mm ? gap : 0; } else { run = 0; if (!occ[k].cov) gap += st; if (gap > gapMax) break; } } return last; };
+    const ia = walk(-1), ib = walk(1); let lo = occ[ia].t, hi = occ[ib].t;
+    const len = hi - lo;
+    if (len < 40 * mm) return { why: 'zu kurz' };
+    let hid = 0; for (let k = ia - 1; k >= 0 && ia - k < 8 * mm; k--) if (occ[k].cov) hid++;
+    const hidden = hid > 3 * mm;
+    // Mittellinie des vorderen Stücks (Barrel) genau bestimmen
+    const bin = new Map();
+    for (let t = Math.ceil(lo + 2 * mm); t < lo + 34 * mm; t++) { let a = null, b = null; for (let q = -5.5 * mm; q <= 5.5 * mm; q += 0.5) if (smp(dP.D, ox + ux * t + nx * q, oy + uy * t + ny * q) > 13) { if (a === null) a = q; b = q; } if (a !== null) bin.set(t, [a, b]); }
+    let line = [...bin.entries()].filter(([, e]) => e[1] - e[0] > 2.5 * mm && e[1] - e[0] < 9.5 * mm).map(([t, e]) => [t, (e[0] + e[1]) / 2]);
+    let k0 = 0, k1 = 0;   // seitliche Lage der Achse: k0 + k1 * t
+    if (line.length > 8 * mm) for (let it = 0; it < 4; it++) {
+      const n = line.length, mt = line.reduce((q, p) => q + p[0], 0) / n, mq = line.reduce((q, p) => q + p[1], 0) / n;
+      let a = 0, b = 0; for (const p of line) { a += (p[0] - mt) * (p[1] - mq); b += (p[0] - mt) ** 2; }
+      k1 = b ? a / b : 0; k0 = mq - k1 * mt;
+      const r = line.map(p => Math.abs(p[1] - k0 - k1 * p[0])), m = [...r].sort((x, y) => x - y)[n >> 1], keep = line.filter((_, i) => r[i] <= Math.max(0.5, 2.2 * m));
+      if (keep.length < 6 * mm || keep.length === n) break; line = keep;
+    }
+    const at = (t, q = 0) => { const o = k0 + k1 * t + q; return [ox + ux * t + nx * o, oy + uy * t + ny * o]; };
+    // Barrelanfang: ab hier ist der Pfeil breit
+    const wide = (t) => { let n = 0; for (let q = -4 * mm; q <= 4 * mm; q += 0.5) { const p = at(t, q); if (smp(dP.D, p[0], p[1]) > 13) n += 0.5; } return n; };
+    const ws = []; for (let t = lo + 8 * mm; t < lo + 30 * mm; t += mm) ws.push(wide(t)); ws.sort((a, b) => a - b);
+    const bw = Math.max(3 * mm, 0.55 * Math.min(8 * mm, ws[ws.length >> 1]));
+    let bs = null; for (let t = lo - 4; t < lo + 25 * mm; t += 0.5) if (wide(t) >= bw && wide(t + 1.5) >= bw && wide(t + 3) >= bw) { bs = t; break; }
+    if (bs === null) bs = lo;
+    // Spitze: dunkler, schmaler Strich in Verlängerung des Barrels
+    const prof = [], reach = this.tipLen.length >= 5 ? Math.min(14, 1.5 * [...this.tipLen].sort((a, b) => a - b)[this.tipLen.length >> 1] + 2) : 11;
+    for (let t = bs + 1; t > bs - reach * mm; t -= 0.5) {
+      const val = (q0, q1) => { let s = 0, n = 0; for (let q = q0; q <= q1; q += 0.5) { const p = at(t, q); let e = 0; for (let k = 0; k < 3; k++) e += smp(C.c[k], p[0], p[1]) - smp(dP.W[k], p[0], p[1]); s += e / 3; n++; } return s / n; };
+      const s = val(-0.75 * mm, 0.75 * mm), side = Math.max(val(-3.4 * mm, -2 * mm), val(2 * mm, 3.4 * mm)), p = at(t);
+      prof.push({ t, dark: -s, rel: side - s, bg: (smp(dP.W[0], p[0], p[1]) + smp(dP.W[1], p[0], p[1]) + smp(dP.W[2], p[0], p[1])) / 3 });
+    }
+    // glätten und so lange weiter, wie der Strich dunkler ist als vorher
+    let end = bs, miss = 0;
+    for (let i = 1; i < prof.length - 1; i++) {
+      const v = (prof[i - 1].dark + prof[i].dark + prof[i + 1].dark) / 3, r = (prof[i - 1].rel + prof[i].rel + prof[i + 1].rel) / 3, need = Math.max(5, (prof[i].bg > 75 ? 0.3 : 0.17) * prof[i].bg);   // heller Grund: Spitze ist deutlich dunkler als ihr Schatten
+      if (v > need && r > 0.5 * need) { end = prof[i].t; miss = 0; } else if ((miss += 0.5) > (end === bs ? 3 : 1.5) * mm) break;
+    }
+    let seen = (bs - end) / mm, guess = false;
+    // Dunkle Spitze auf schwarzem Feld ist oft nicht zu sehen: dann die übliche sichtbare Länge ansetzen
+    const typ = this.tipLen.length >= 5 ? [...this.tipLen].sort((a, b) => a - b)[this.tipLen.length >> 1] : 4.5;
+    const bg = prof.filter(p => p.t < bs - 3 * mm && p.t > bs - 5.5 * mm).reduce((q, p, _, a) => q + p.bg / a.length, 0);
+    if (seen < 2.5 && bg < 75 && !hidden) { end = bs - typ * mm; seen = typ; guess = true; }
+    else if (seen >= 2.5 && seen < 9 && !hidden) { this.tipLen.push(seen); if (this.tipLen.length > 30) this.tipLen.shift(); }
+    // Spitze verdeckt: über die übliche Pfeillänge schätzen (ungenau, deshalb immer mit Rückfrage)
+    const ratio = (t) => { const p = at(t), f = at(hi), q = this.rod(p, 100); return q ? Math.hypot(f[0] - p[0], f[1] - p[1]) / q : 0; };
+    if (hidden) { const r = this.lens.length ? [...this.lens].sort((a, b) => a - b)[this.lens.length >> 1] : 1.73; for (let t = bs; t > bs - 80 * mm; t -= 0.5) { end = t; if (ratio(t) >= r) break; } }
+    else if (!guess && seen < 9) { const r = ratio(end); if (r > 0.8 && r < 2) { this.lens.push(r); if (this.lens.length > 30) this.lens.shift(); } }
+    this.info.ratio = ratio(end);
+    const tip = at(end), far = at(hi), b = applyH(this.H, tip[0], tip[1]);
+    return { tip: b, tipPx: tip, farPx: far, far: applyH(this.H, far[0], far[1]), barrel: at(bs), hidden, guess, bg, seen, len: len / mm, prof };
+  }
+}
+// einzelne Pixel und dünne Kantenreste entfernen
+function open1(m, w, h) { const o = new Uint8Array(m.length); for (let y = 1; y < h - 1; y++) for (let x = 1, i = y * w + 1; x < w - 1; x++, i++) if (m[i] && m[i - 1] + m[i + 1] + m[i - w] + m[i + w] + m[i - w - 1] + m[i - w + 1] + m[i + w - 1] + m[i + w + 1] >= 4) o[i] = 1; return o; }
+
+// Flächen aufweiten und verkleinern (Quadrat 2k+1), schnell in zwei Durchgängen
+function grow(m, w, h, k) {
+  const t = new Uint8Array(m.length), o = new Uint8Array(m.length);
+  for (let y = 0; y < h; y++) { let last = -1e9; const r = y * w; for (let x = 0; x < w + k; x++) { if (x < w && m[r + x]) last = x; if (x >= k && x - k - last <= k) t[r + x - k] = 1; } }
+  const seen = new Int32Array(w).fill(-1e9);
+  for (let y = 0; y < h + k; y++) { const r = y * w, q = (y - k) * w; if (y < h) for (let x = 0; x < w; x++) if (t[r + x]) seen[x] = y; if (y >= k) { const lim = y - 2 * k; for (let x = 0; x < w; x++) if (seen[x] >= lim) o[q + x] = 1; } }
+  return o;
+}
+function shrink(m, w, h, k) { const i = new Uint8Array(m.length); for (let j = 0; j < i.length; j++) i[j] = m[j] ^ 1; const o = grow(i, w, h, k); for (let j = 0; j < o.length; j++) o[j] ^= 1; return o; }
+
 class Detector {
   constructor() {
     this.cfg = { motionT: 22, diffT: 24, stableFrames: 2, handFrac: 0.12, bigFrac: 0.15, roiR: R.doubleOut + 22, minElong: 1.8 };
@@ -1384,16 +1709,22 @@ class Detector {
     } else this.stable++;
 
     if (!this.ref) {
-      if (this.stable >= this.cfg.stableFrames) { this.setRef(gray, true); this.inMotion = false; this.status = 'Bereit'; }
+      if (this.stable >= this.cfg.stableFrames) { this.setRef(gray, true); this.inMotion = false; this.status = 'Bereit'; if (this.judge) return this.judge(imgData, gray); }
       else this.status = 'Warte auf ruhiges Bild';
       return [];
     }
     if (this.inMotion && this.stable >= this.cfg.stableFrames) {
       this.inMotion = false;
+      if (this.judge) return this.judge(imgData, gray);
       // Kamera verrutscht? Dann Netz und Referenz erst nachführen, damit das nicht als Pfeil oder Hand zählt.
       const pts = this.onSettle ? this.onSettle(imgData) : null;
       if (pts && this.follow(pts)) return this.analyze(gray, this.peak, true);
       return this.analyze(gray, this.peak);
+    }
+    if (this.judge) {
+      // Unklares Bild bald noch einmal ansehen, sonst nur gelegentlich (falls eine Bewegung zu klein war)
+      if (!this.inMotion && this.stable >= this.cfg.stableFrames && Date.now() - (this.lookT || 0) > (this.unclear ? 1200 : 12000)) return this.judge(imgData, gray);
+      return [];
     }
     // langsame Lichtänderungen übernehmen
     if (!this.inMotion && this.stable >= 30 && this.stable % 15 === 0) {
@@ -2255,15 +2586,43 @@ const isIPad = /iPad/.test(navigator.userAgent) || (navigator.platform === 'MacI
 const defaultName = isIPad ? 'iPad' : /iPhone/.test(navigator.userAgent) ? 'iPhone' : 'Kamera';
 
 const S = Object.assign({ role: null, code: null, joinCode: '', name: defaultName, useCam: false, voice: true,
-  voiceEach: true, autoNext: true, sens: 24, res: '1920x1080', dev: '', unsure: '1', rec: true, devId: '', okCams: {} }, LS.get('dct_settings', {}));
+  voiceEach: true, autoNext: true, sens: 24, res: '1920x1080', dev: '', unsure: '1', rec: true, devId: '', okCams: {}, voiceName: '' }, LS.get('dct_settings', {}));
 // Ab Version 3: standardmäßig 1080p, die Auswertung schneidet ohnehin nur die Scheibe aus
 if (!S.v3) { S.v3 = true; if (S.res === '1280x720') S.res = '1920x1080'; LS.set('dct_settings', S); }
 const saveS = () => LS.set('dct_settings', S);
-const APP_VERSION = '13-test2';
+const APP_VERSION = '14-test1';
 if (!S.devId) { S.devId = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join(''); saveS(); }
 let calib = LS.get('dct_calib', null);
 const det = new Detector();
 det.onSettle = (img) => drift.settle(img);
+// Ruhiges Bild: in voller Auflösung mit der leeren Scheibe vergleichen
+const judge = new Judge();
+judge.T = 22 * S.sens / 24;
+let judgeKey = '', oddT = 0;
+det.judge = (img, gray) => {
+  det.lookT = Date.now();
+  const live = !NOCAM && video.videoWidth, hi = live ? grabHi() : null, im = hi ? hi.img : img;
+  if (!calib || !det.calib || editPts) return [];
+  const q = refineCalib(im, det.calib.points), key = im.width + 'x' + im.height + JSON.stringify(procCrop);
+  if (!q) drift.lost++; else {
+    drift.lost = 0;
+    if (q.shift >= 0.7) { drift.adopt(q.points); det.calib = { ...det.calib, points: q.points }; det.geomKey = ''; det.geometry(img.width, img.height); }
+  }
+  if (key !== judgeKey) { judgeKey = key; judge.reset(); }
+  // Netz passt nirgends: Hand davor oder Gerät stark verrutscht – nichts auswerten
+  if (!q) { det.unclear = true; det.status = 'Scheibe verdeckt'; return []; }
+  const r = judge.look(im, q.points);
+  det.unclear = r.type === 'blocked' || r.type === 'odd';
+  if (r.first || r.type === 'takeout') det.setRef(gray, true);
+  det.status = { empty: 'Bereit', same: 'Bereit', blocked: 'Scheibe verdeckt', odd: 'Unklare Veränderung', takeout: 'Pfeile gezogen', dart: 'Pfeil erkannt' }[r.type];
+  if (r.type === 'takeout') return [{ type: 'takeout' }];
+  if (r.type === 'odd' && Date.now() - oddT > 3000) { oddT = Date.now(); rec.frame('unklar', { why: r.why }, null, hi && hiCv); }
+  if (r.type !== 'dart') return [];
+  if (Math.hypot(...r.tip) > 240) { det.lastIgnored = { why: 'neben der Scheibe', t: Date.now() }; return []; }
+  const N = (p) => [p[0] / im.width, p[1] / im.height];
+  det.last = { tip: N(r.tipPx), far: N(r.farPx), t: Date.now() };
+  return [{ type: 'dart', tip: r.tip, far: r.far, length: r.len, tipN: det.last.tip, farN: det.last.far, jac: judge.jac(r.tip), hi: true, hidden: r.hidden, guess: r.guess, hiCv: hi && hiCv }];
+};
 det.cfg.diffT = S.sens;
 det.setCalibration(calib);
 let game = new Game(LS.get('dct_game', null));
@@ -2286,12 +2645,30 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 let ttsBusyUntil = 0;
+const ZW = ['null', 'eins', 'zwei', 'drei', 'vier', 'fünf', 'sechs', 'sieben', 'acht', 'neun', 'zehn', 'elf', 'zwölf', 'dreizehn', 'vierzehn', 'fünfzehn', 'sechzehn', 'siebzehn', 'achtzehn', 'neunzehn'];
+const ZZ = ['', '', 'zwanzig', 'dreißig', 'vierzig', 'fünfzig', 'sechzig', 'siebzig', 'achtzig', 'neunzig'];
+function numWord(n) {
+  const ein = (k) => k === 1 ? 'ein' : numWord(k);
+  if (n < 20) return ZW[n];
+  if (n < 100) return (n % 10 ? ein(n % 10) + 'und' : '') + ZZ[n / 10 | 0];
+  if (n < 1000) return ein(n / 100 | 0) + 'hundert' + (n % 100 ? numWord(n % 100) : '');
+  if (n < 10000) return ein(n / 1000 | 0) + 'tausend' + (n % 1000 ? numWord(n % 1000) : '');
+  return String(n);
+}
+const inWords = (t) => String(t).replace(/\b1 (?=Treffer|Pfeil)/g, 'ein ').replace(/\d+/g, m => numWord(+m));
+const deVoices = () => { try { return speechSynthesis.getVoices().filter(v => v.lang && v.lang.startsWith('de')); } catch (e) { return []; } };
+function pickVoice() {
+  const l = deVoices();
+  if (S.voiceName) { const v = l.find(v => v.voiceURI === S.voiceName); if (v) return v; }
+  for (const n of ['Anna', 'Petra', 'Markus', 'Viktor', 'Yannick']) { const v = l.find(v => v.name.startsWith(n)); if (v) return v; }
+  return l[0];
+}
 function say(text) {
   if (!window.speechSynthesis || !text) return;
   try {
-    const u = new SpeechSynthesisUtterance(String(text));
+    const u = new SpeechSynthesisUtterance(inWords(text));
     u.lang = 'de-DE'; u.rate = 1.05;
-    const v = speechSynthesis.getVoices().find(v => v.lang && v.lang.startsWith('de'));
+    const v = pickVoice();
     if (v) u.voice = v;
     ttsBusyUntil = Date.now() + 1500 + String(text).length * 90;
     u.onend = () => { ttsBusyUntil = Date.now() + 1200; };
@@ -2425,17 +2802,17 @@ function feed(img, hi) {
   const now = performance.now();
   frameTimes = frameTimes.filter(t => now - t < 2000); frameTimes.push(now); fps = frameTimes.length / 2;
   const evs = det.process(img);
-  if (hi) {
+  if (hi && !det.judge) {
     for (const e of evs) if (e.type === 'dart') refineEvent(e);
     // neues Referenzbild der Erkennung: auch in voller Auflösung merken
     if (det.ref && det.ref !== refHiObj && !det.inMotion) { refHi = grabHi(); refHiObj = det.ref; }
   }
   for (const e of evs) {
     if (e.type === 'takeout') rec.full();
-    if (e.type === 'dart') { const f = rec.frame('pfeil'); if (f) { e.fid = f.fid; e.before = f.before; } }
+    if (e.type === 'dart') { const f = rec.frame('pfeil', null, null, e.hiCv); delete e.hiCv; if (f) { e.fid = f.fid; e.before = f.before; } }
     onLocalEvent(e);
   }
-  rec.tick(); drift.idleCheck(img);
+  rec.tick(); if (det.judge) drift.relocate(); else drift.idleCheck(img);
   // verworfene Veränderungen fürs Protokoll melden
   if (det.lastIgnored && det.lastIgnored.t !== seenIgnored) {
     seenIgnored = det.lastIgnored.t;
@@ -2487,6 +2864,8 @@ const drift = {
     if (q.shift < 1) { this.idle = 0; return; }
     if (++this.idle >= 2) { this.idle = 0; det.follow(q.points); this.adopt(q.points); }
   },
+  // Netz passt auch nach mehreren ruhigen Bildern nicht mehr: Scheibe neu suchen
+  relocate() { if (!editPts && calib && this.lost >= 3 && !det.inMotion && Date.now() - this.lastSearch > 4000) this.search(); },
   search() {
     this.lastSearch = Date.now();
     const r = locateBoard();
@@ -2531,7 +2910,7 @@ function rotPoints(points, steps) {
 // ------------------------------------------------------------- Ereignisse
 function onLocalEvent(e) {
   if (S.role === 'cam') {
-    if (link) link.send({ t: e.type, name: S.name, tip: e.tip, far: e.far, length: e.length, jac: e.jac, hi: !!e.hi, fid: e.fid, before: e.before });
+    if (link) link.send({ t: e.type, name: S.name, tip: e.tip, far: e.far, length: e.length, jac: e.jac, hi: !!e.hi, hidden: !!e.hidden, guess: !!e.guess, fid: e.fid, before: e.before });
     if (e.type === 'dart') { const d = scorePoint(...e.tip); $('hudLast').textContent = d.label; }
   } else fusion.add({ ...e, cam: 'local' });
 }
@@ -2582,6 +2961,7 @@ const fusion = {
     let use = adj;
     // Widersprechen sich Kameras stark und nur ein Teil sieht den Pfeil auf der Scheibe: denen glauben
     if (adj.length >= 2 && adj.some(onBoard) && adj.some(e => !onBoard(e))) use = adj.filter(onBoard);
+    if (use.some(e => !e.hidden)) use = use.filter(e => !e.hidden);
     this.checkRotation(use);
     const r = combineDarts(use);
     // Am Draht entscheidet die Kamera, die quer auf diesen Draht schaut, am genauesten
@@ -2605,6 +2985,8 @@ const fusion = {
     const wd = nearestWire(r.pos).d, labels = new Set(use.map(e => scorePoint(e.tip[0], e.tip[1]).label));
     const why = [];
     if (wd < lim) why.push(`${wd.toFixed(1)} mm am Draht`);
+    if (lim > 0 && use.every(e => e.hidden)) why.push('Spitze verdeckt');
+    else if (lim > 0 && wd >= lim && wd < 3 && use.every(e => e.hidden || e.guess)) why.push('Spitze kaum zu sehen');
     if (lim > 0 && labels.size > 1) why.push('Kameras uneinig');
     if (lim > 0 && !prev && activeCams() >= 2 && adj.length < 2 && evs.length < activeCams()) why.push('nur eine Kamera');
     const extra = { pos: [+r.pos[0].toFixed(1), +r.pos[1].toFixed(1)], method: r.method, cams: votes, unsure: why.length ? why.join(', ') : undefined };
@@ -2691,8 +3073,8 @@ const camKey = (cam) => cam === 'local' ? 'Dieses Gerät' : ((remotes.get(cam) |
 // sie danebenlag (Richtung und Abstand bis ins richtige Feld) und wie oft sie richtig war.
 // Ein gleichbleibender Versatz wird danach automatisch ausgeglichen, unzuverlässige Kameras zählen weniger.
 const learn = {
-  data: LS.get('dct_learn', {}),
-  save() { LS.set('dct_learn', this.data); },
+  data: LS.get('dct_learn14', {}),
+  save() { LS.set('dct_learn14', this.data); },
   cam(k) { return this.data[k] || (this.data[k] = { n: 0, ok: 0, off: [] }); },
   // Versatz dieser Kamera an der Stelle pos: Korrekturen in der Nähe zählen mehr (Lernen je Bereich),
   // gibt es dort zu wenige, gilt der Versatz über die ganze Scheibe.
@@ -2886,7 +3268,7 @@ function onRemote(id, m) {
   const ok = (p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite);
   if (m.t === 'dart' && ok(m.tip) && ok(m.far)) {
     const jac = Array.isArray(m.jac) && m.jac.length === 4 && m.jac.every(Number.isFinite) ? m.jac : null;
-    fusion.add({ type: 'dart', cam: id, tip: m.tip, far: m.far, length: +m.length || 0, jac, hi: !!m.hi, fid: str(m.fid), before: str(m.before) });
+    fusion.add({ type: 'dart', cam: id, tip: m.tip, far: m.far, length: +m.length || 0, jac, hi: !!m.hi, hidden: !!m.hidden, guess: !!m.guess, fid: str(m.fid), before: str(m.before) });
   }
   else if (m.t === 'takeout') fusion.add({ type: 'takeout', cam: id });
   else if (m.t === 'frame') { const f = m.f, j = f && f.jpg && new Uint8Array(f.jpg); if (S.rec && j && j.length && j.length < 4e6 && str(f.fid)) rec.store(r.name, { ...f, fid: str(f.fid), jpg: j }); return; }
@@ -3292,6 +3674,8 @@ function openMenu() {
   const host = S.role !== 'cam';
   $('mPlay').classList.toggle('hidden', !host);
   $('mUseCamRow').classList.toggle('hidden', S.role !== 'host');
+  $('mVoiceName').innerHTML = '<option value="">Automatisch</option>' + deVoices().map(v => `<option value="${esc(v.voiceURI)}">${esc(v.name)}</option>`).join('');
+  $('mVoiceName').value = deVoices().some(v => v.voiceURI === S.voiceName) ? S.voiceName : '';
   $('mAuto').checked = S.autoNext; $('mVoice').checked = S.voice; $('mVoiceEach').checked = S.voiceEach;
   $('mUseCam').checked = S.useCam; $('mSens').value = 62 - S.sens; $('mSensVal').textContent = sensText(S.sens);
   $('mRes').value = S.res;
@@ -3351,15 +3735,16 @@ const rec = {
   // Nimmt dieses Gerät gerade auf? Kameras richten sich nach der Anzeige.
   get on() { return S.role === 'cam' ? this.hostOn : !!S.rec; },
   async load() { try { for (const t of await DB.all('throws')) this.throws.set(t.id, t); } catch (e) { this.failed = true; } renderPills(); },
-  save(t) { this.throws.set(t.id, t); DB.put('throws', t).catch(() => this.trouble()); renderPills(); },
+  save(t) { t.v = t.v || APP_VERSION; this.throws.set(t.id, t); DB.put('throws', t).catch(() => this.trouble()); renderPills(); },
   trouble() { if (!this.failed) { this.failed = true; toast('Die Messung kann nicht gespeichert werden – ist der Speicher voll?'); } },
 
   // ---- Kamera-Seite: Bild der Scheibe in voller Auflösung festhalten
-  frame(kind, extra, from) {
+  // snap: schon ausgeschnittenes Bild (genau das, was ausgewertet wurde)
+  frame(kind, extra, from, snap) {
     if (!this.on || !video.videoWidth || !calib || !calib.points) return null;
     const vw = video.videoWidth, vh = video.videoHeight, c = procCrop, cv = document.createElement('canvas');
     const sx = Math.round(c.x * vw), sy = Math.round(c.y * vh), w = Math.round(c.w * vw), h = Math.round(c.h * vh);
-    cv.width = w; cv.height = h; cv.getContext('2d').drawImage(from || video, sx, sy, w, h, 0, 0, w, h);
+    cv.width = w; cv.height = h; if (snap) cv.getContext('2d').drawImage(snap, 0, 0, w, h); else cv.getContext('2d').drawImage(from || video, sx, sy, w, h, 0, 0, w, h);
     const f = { fid: rid(), before: this.lastFid, kind, t: Date.now(), w, h, vw, vh, points: calib.points.map(p => [(p[0] * vw - sx) / w, (p[1] * vh - sy) / h]), ...extra };
     this.lastFid = f.fid;
     cv.toBlob(async (b) => {
@@ -3389,13 +3774,13 @@ const rec = {
     if (!this.on || !dart) return;
     dart.rid = rid();
     this.save({ id: dart.rid, t: Date.now(), kind: 'kamera', first: dart.label, final: null, unsure: dart.unsure || null, pos: r.pos, method: r.method, active: activeCams(),
-      cams: evs.map(e => ({ cam: camKey(e.cam), fid: e.fid || null, before: e.before || null, tip: e.tip, far: e.far, hi: !!e.hi, label: scorePoint(e.tip[0], e.tip[1]).label })) });
+      cams: evs.map(e => ({ cam: camKey(e.cam), fid: e.fid || null, before: e.before || null, tip: e.tip, far: e.far, hi: !!e.hi, hidden: !!e.hidden, guess: !!e.guess, label: scorePoint(e.tip[0], e.tip[1]).label })) });
   },
   // Ein Nachzügler hat das Ergebnis nachgebessert
   amended(dart, evs, r) {
     const t = dart && this.throws.get(dart.rid); if (!t) return;
     t.first = dart.label; t.unsure = dart.unsure || null; t.pos = r.pos; t.method = r.method;
-    t.cams = evs.map(e => ({ cam: camKey(e.cam), fid: e.fid || null, before: e.before || null, tip: e.tip, far: e.far, hi: !!e.hi, label: scorePoint(e.tip[0], e.tip[1]).label }));
+    t.cams = evs.map(e => ({ cam: camKey(e.cam), fid: e.fid || null, before: e.before || null, tip: e.tip, far: e.far, hi: !!e.hi, hidden: !!e.hidden, guess: !!e.guess, label: scorePoint(e.tip[0], e.tip[1]).label }));
     this.save(t);
   },
   // Von Hand oder per Sprache eingetragen: Die Kameras haben diesen Pfeil nicht erkannt
@@ -3645,13 +4030,14 @@ $('ngStart').onclick = () => {
 $('newBtn').onclick = openNewGame;
 $('mUnsure').querySelectorAll('button').forEach(b => b.onclick = () => { S.unsure = b.dataset.u; saveS(); openMenu(); });
 $('mAuto').onchange = () => { S.autoNext = $('mAuto').checked; saveS(); };
+$('mVoiceName').onchange = () => { S.voiceName = $('mVoiceName').value; saveS(); say('Triple 20. Rest 141'); };
 $('mVoice').onchange = () => { S.voice = $('mVoice').checked; saveS(); };
 $('mVoiceEach').onchange = () => { S.voiceEach = $('mVoiceEach').checked; saveS(); };
 $('mUseCam').onchange = async () => { S.useCam = $('mUseCam').checked; saveS(); if (S.useCam) await startCamera(); else stopCamera(); render(); if (S.useCam) { closeSheets(); firstCalib(); } };
-$('mSens').oninput = () => { S.sens = 62 - +$('mSens').value; det.cfg.diffT = S.sens; $('mSensVal').textContent = sensText(S.sens); saveS(); };
+$('mSens').oninput = () => { S.sens = 62 - +$('mSens').value; det.cfg.diffT = S.sens; judge.T = 22 * S.sens / 24; $('mSensVal').textContent = sensText(S.sens); saveS(); };
 $('mRes').onchange = () => { S.res = $('mRes').value; saveS(); if (camOn) startCamera(); };
 $('mDev').onchange = () => { S.dev = $('mDev').value; saveS(); if (camOn) startCamera(); };
-$('mRef').onclick = () => { det.reset(); toast('Leere Scheibe wird neu aufgenommen – nichts bewegen'); closeSheets(); };
+$('mRef').onclick = () => { (det.reset(), judge.reset()); toast('Leere Scheibe wird neu aufgenommen – nichts bewegen'); closeSheets(); };
 $('mClose').onclick = closeSheets;
  $('mCheck').onclick = () => { closeSheets(); accCheck.N = 3; $('ckStop').textContent = 'Beenden'; accCheck.start(); };
 $('ckStop').onclick = () => accCheck.stop();
@@ -3864,7 +4250,7 @@ $('micBtn').onclick = () => voiceCtl.toggle();
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && voiceCtl.on && !voiceCtl.rec) voiceCtl.run(); });
 
 // Test-Schnittstelle (für automatisierte Tests mit simulierten Bildern)
-window.DC = { stats,  det, feed, rec, drift, doors, locateBoard, zipStore, get calib() { return calib; }, get S() { return S; }, get game() { return game; }, fusion, startRole, remotes, parseCommand, runCommand,
+window.DC = { judge, inWords,  stats,  det, feed, rec, drift, doors, locateBoard, zipStore, get calib() { return calib; }, get S() { return S; }, get game() { return game; }, fusion, startRole, remotes, parseCommand, runCommand,
   setCalib(c) { calib = c; LS.set('dct_calib', c); det.setCalibration(c); } };
 }
 
