@@ -461,6 +461,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:28px;heigh
         <div class="cell segcell" id="ngTargetRow"><div class="seg" id="ngTargets"><button data-tg="301">bis 301</button><button data-tg="501">bis 501</button></div></div>
         <div class="cell segcell" id="ngLevelRow"><div class="seg" id="ngLevels"><button data-lv="1">bis 40</button><button data-lv="2">41–100</button><button data-lv="3">101–170</button></div></div>
         <label class="cell" id="ngDoutRow"><span class="tx">Double-Out</span><span class="sw"><input type="checkbox" id="ngDout"><i></i></span></label>
+        <label class="cell" id="ngZeroRow"><span class="tx">Überworfen = zurück auf 0<span>Aus: Die Aufnahme zählt nicht, dein Stand bleibt</span></span><span class="sw"><input type="checkbox" id="ngZero"><i></i></span></label>
         <label class="cell" id="ngDinRow"><span class="tx">Double-In</span><span class="sw"><input type="checkbox" id="ngDin"><i></i></span></label>
         <label class="cell" id="ngStepsRow"><span class="tx">Double und Triple springen weiter<span>Ein Triple zählt wie drei Treffer</span></span><span class="sw"><input type="checkbox" id="ngSteps"><i></i></span></label>
       </div>
@@ -2195,7 +2196,7 @@ class Game {
   newGame(names, opts = {}) {
     names = names.map(n => String(n).trim().slice(0, 20)).filter(Boolean).slice(0, 8);
     if (!names.length) names = ['Spieler 1'];
-    const o = Object.assign({ mode: 'x01', start: 501, doubleOut: true, doubleIn: false, atcSteps: false, target: 301, level: 1 }, opts);
+    const o = Object.assign({ mode: 'x01', start: 501, doubleOut: true, doubleIn: false, atcSteps: false, bustZero: false, target: 301, level: 1 }, opts);
     o.start = +o.start; o.target = +o.target;
     Object.assign(this, {
       opts: o, mode: o.mode,
@@ -2275,9 +2276,11 @@ class Game {
       const sum = v.reduce((s, d) => s + d.score, 0), total = p.score + sum;
       v.forEach(d => { d.counts = true; });
       if (!n) return { state: 'open', sum: 0, total: p.score };
-      if (total > o.target) return { state: 'bust', sum: 0, total: p.score, msg: 'Überworfen!' };
+      const bust = (why) => ({ state: 'bust', sum: 0, total: o.bustZero ? 0 : p.score, msg: o.bustZero ? `${why} – zurück auf 0` : why });
+      // Mit Double-Out ist auch Rest 1 überworfen, denn 1 lässt sich nicht mit einem Doppel treffen
+      if (total > o.target || (o.doubleOut && total === o.target - 1)) return bust('Überworfen');
       if (total === o.target) {
-        if (o.doubleOut && last.mult !== 2) return { state: 'bust', sum: 0, total: p.score, msg: 'Überworfen – nicht mit Doppel beendet' };
+        if (o.doubleOut && last.mult !== 2) return bust('Überworfen, kein Doppel');
         return { state: 'won', sum, total, msg: `${p.name} gewinnt!` };
       }
       const victims = this.players.filter((q, i) => i !== this.cur && q.score === total && total > 0).map(q => q.name);
@@ -2341,6 +2344,7 @@ class Game {
       if (this.visit.some(d => d.mult === 2 && d.counts)) p.started = true;
     } else if (this.mode === 'elim') {
       total = bust ? 0 : r.sum; p.score += total; p.points += total;
+      if (bust && this.opts.bustZero) p.score = 0;
       if (!bust && total) for (let i = 0; i < this.players.length; i++) if (i !== this.cur && this.players[i].score === p.score) this.players[i].score = 0;
     } else if (this.mode === 'atc') {
       total = r.hits; p.target = r.target; p.points += r.hits;
@@ -2360,7 +2364,7 @@ class Game {
     }
     this.cur = (this.cur + 1) % this.players.length;
     if (this.cur === this.legStarter) this.round++;
-    this.msg = r.victims && r.victims.length && !bust ? `${r.victims.join(' und ')} zurück auf 0 · ${this.player().name} ist dran` : `${this.player().name} ist dran`;
+    this.msg = r.victims && r.victims.length && !bust ? `${r.victims.join(' und ')} zurück auf 0 · ${this.player().name} ist dran` : bust && this.mode === 'elim' && this.opts.bustZero ? `${p.name} zurück auf 0 · ${this.player().name} ist dran` : `${this.player().name} ist dran`;
     return { total, bust, victims: r.victims || [] };
   }
 
@@ -2619,7 +2623,7 @@ const S = Object.assign({ role: null, code: null, joinCode: '', name: defaultNam
 // Ab Version 3: standardmäßig 1080p, die Auswertung schneidet ohnehin nur die Scheibe aus
 if (!S.v3) { S.v3 = true; if (S.res === '1280x720') S.res = '1920x1080'; LS.set('dct_settings', S); }
 const saveS = () => LS.set('dct_settings', S);
-const APP_VERSION = '15-test1';
+const APP_VERSION = '16-test1';
 if (!S.devId) { S.devId = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join(''); saveS(); }
 let calib = LS.get('dct_calib', null);
 const det = new Detector();
@@ -3181,7 +3185,7 @@ function addDart(d, source, extra) {
   const parts = [];
   if (S.voiceEach) parts.push(spoken(d));
   if (extra && extra.unsure && (S.voice || S.voiceEach)) parts.push('bitte prüfen');
-  if (game.vstate === 'bust') parts.push('Überworfen');
+  if (game.vstate === 'bust') parts.push(game.mode === 'elim' && game.opts.bustZero ? 'Überworfen, zurück auf null' : 'Überworfen');
   else if (game.vstate === 'won') parts.push('Game shot');
   else if (game.vstate === 'full' && S.voice) parts.push(game.callout());
   say(parts.join('. '));
@@ -4026,18 +4030,18 @@ $('stClear').onclick = () => {
 };
 
 // ------------------------------------------------------------- Neues Spiel
-const NG = { mode: 'x01', start: 501, target: 301, dout: true, din: false, steps: false, level: 1, names: [] };
+const NG = { mode: 'x01', start: 501, target: 301, dout: true, din: false, steps: false, zero: false, level: 1, names: [] };
 const NG_HINTS = {
   x01: 'Von der Startzahl auf genau 0 spielen.',
   cricket: 'Drei Treffer schließen eine Zahl (Double = 2, Triple = 3). Weitere Treffer geben Punkte, solange ein Gegner die Zahl noch offen hat. Gewonnen hat, wer alles geschlossen hat und vorne liegt.',
   atc: 'Jede Zahl von 1 bis 20 der Reihe nach treffen, egal ob Single, Double oder Triple. Zum Schluss das Bull.',
   tdbl: 'Der Reihe nach auf jedes Doppel von 1 bis 20 und zum Schluss aufs Bull, je drei Pfeile. Es zählen die Treffer.',
   tco: 'Zehn Restzahlen. Du hast jeweils drei Pfeile, um mit einem Doppel auf genau 0 zu kommen.',
-  elim: 'Alle starten bei 0 und zählen hoch bis genau zur Zielzahl. Wer mit seiner Aufnahme den Stand eines Gegners erreicht, schickt ihn zurück auf 0. Überwerfen zählt nicht.'
+  elim: 'Alle starten bei 0 und zählen hoch bis genau zur Zielzahl. Wer mit seiner Aufnahme den Stand eines Gegners erreicht, schickt ihn zurück auf 0.'
 };
 function openNewGame() {
   const o = game.opts || {};
-  Object.assign(NG, { mode: game.mode || 'x01', start: o.start || 501, target: o.target || 301, dout: o.doubleOut !== false, din: !!o.doubleIn, steps: !!o.atcSteps, level: +o.level || 1, names: game.players.map(p => p.name) });
+  Object.assign(NG, { mode: game.mode || 'x01', start: o.start || 501, target: o.target || 301, dout: o.doubleOut !== false, din: !!o.doubleIn, steps: !!o.atcSteps, zero: !!o.bustZero, level: +o.level || 1, names: game.players.map(p => p.name) });
   renderNewGame();
   $('newGame').classList.remove('hidden'); $('scrim').classList.remove('hidden');
 }
@@ -4045,12 +4049,12 @@ function renderNewGame() {
   $('ngModes').querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('sel', b.dataset.mode === NG.mode));
   $('ngStarts').querySelectorAll('button').forEach(b => b.classList.toggle('on', +b.dataset.st === NG.start));
   $('ngTargets').querySelectorAll('button').forEach(b => b.classList.toggle('on', +b.dataset.tg === NG.target));
-  const show = { ngStartRow: NG.mode === 'x01', ngDinRow: NG.mode === 'x01', ngDoutRow: NG.mode === 'x01' || NG.mode === 'elim', ngTargetRow: NG.mode === 'elim', ngStepsRow: NG.mode === 'atc', ngLevelRow: NG.mode === 'tco' };
+  const show = { ngStartRow: NG.mode === 'x01', ngDinRow: NG.mode === 'x01', ngDoutRow: NG.mode === 'x01' || NG.mode === 'elim', ngTargetRow: NG.mode === 'elim', ngZeroRow: NG.mode === 'elim', ngStepsRow: NG.mode === 'atc', ngLevelRow: NG.mode === 'tco' };
   $('ngLevels').querySelectorAll('button').forEach(b => b.classList.toggle('on', +b.dataset.lv === NG.level));
   for (const [id, on] of Object.entries(show)) $(id).classList.toggle('hidden', !on);
   $('ngOpts').querySelector('.group').classList.toggle('hidden', !Object.values(show).some(Boolean));
-  $('ngDout').checked = NG.dout; $('ngDin').checked = NG.din; $('ngSteps').checked = NG.steps;
-  $('ngHint').textContent = NG_HINTS[NG.mode];
+  $('ngDout').checked = NG.dout; $('ngDin').checked = NG.din; $('ngSteps').checked = NG.steps; $('ngZero').checked = NG.zero;
+  $('ngHint').textContent = NG_HINTS[NG.mode] + (NG.mode === 'elim' ? (NG.zero ? ' Wer überwirft, fällt selbst auf 0.' : ' Überwerfen zählt nicht.') : '');
   const rows = NG.names.map((n, i) => `<div class="cell"><button class="del" data-del="${i}" aria-label="Spieler entfernen"><svg class="ic"><use href="#i-minus"/></svg></button><input class="left" data-name="${i}" value="${esc(n)}" maxlength="20" placeholder="Name"></div>`).join('');
   $('ngPlayers').innerHTML = rows + (NG.names.length < 8 ? `<button class="cell action" id="ngAdd"><svg class="ic" style="color:var(--green)"><use href="#i-plus"/></svg>Spieler hinzufügen</button>` : '');
   $('ngPlayers').querySelectorAll('[data-name]').forEach(inp => inp.oninput = () => { NG.names[+inp.dataset.name] = inp.value; });
@@ -4063,11 +4067,12 @@ $('ngTargets').querySelectorAll('button').forEach(b => b.onclick = () => { NG.ta
 $('ngLevels').querySelectorAll('button').forEach(b => b.onclick = () => { NG.level = +b.dataset.lv; renderNewGame(); });
 $('ngDout').onchange = () => { NG.dout = $('ngDout').checked; };
 $('ngDin').onchange = () => { NG.din = $('ngDin').checked; };
+$('ngZero').onchange = () => { NG.zero = $('ngZero').checked; renderNewGame(); };
 $('ngSteps').onchange = () => { NG.steps = $('ngSteps').checked; };
 $('ngCancel').onclick = closeSheets;
 $('ngStart').onclick = () => {
   if (game.winner !== null) stats.commit();
-  game.newGame(NG.names, { mode: NG.mode, start: NG.start, target: NG.target, doubleOut: NG.dout, doubleIn: NG.din, atcSteps: NG.steps, level: NG.level });
+  game.newGame(NG.names, { mode: NG.mode, start: NG.start, target: NG.target, doubleOut: NG.dout, doubleIn: NG.din, atcSteps: NG.steps, bustZero: NG.zero, level: NG.level });
   changed(); closeSheets(); say([game.player().name + ' beginnt', game.task()].filter(Boolean).join('. '));
 };
 $('newBtn').onclick = openNewGame;
