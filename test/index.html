@@ -253,6 +253,13 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:28px;heigh
 .kp .spec{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 .kp .spec button{font-size:17px;font-family:inherit}
 .kp .spec #kpDel{color:var(--red)}
+#manPad{display:none;flex-direction:column;gap:8px;padding:12px}
+#manPad .nums button,#manPad .spec button{min-height:44px;background:var(--bg)}#manPad .spec{grid-template-columns:repeat(3,1fr)}
+#manPad.full .nums,#manPad.full .spec,#manPad.full .seg{opacity:.35;pointer-events:none}
+body.man #manPad{display:flex}body.man .dartboard,body.man #camBtn,body.man #calBtn,body.man #addBtn{display:none}
+body.man .turn .slot{min-height:54px}body.man .acts{grid-template-columns:64px 1fr}
+@media (max-width:699px){body.man .players:not(:has(.cric)){display:grid;grid-template-columns:repeat(2,1fr);gap:8px}body.man .pl:only-child{grid-column:1/-1}body.man .pl{padding:8px 12px;min-width:0}body.man .pl .sc{font-size:36px}body.man .pl .meta{font-size:12px;gap:2px 8px}
+body.man .turn{gap:6px;padding:12px}body.man #vsum{font-size:30px}body.man .co{min-height:0}body.man .co:empty{display:none}body.man .grid{gap:8px}}
 
 /* Kamera-Gerät */
 #camScreen{background:transparent;pointer-events:none}
@@ -341,6 +348,10 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:28px;heigh
       <button class="cell iconed role" data-role="host"><span class="badge" style="background:var(--indigo)"><svg class="ic"><use href="#i-display"/></svg></span><span class="tx">Anzeige<span>Zeigt den Spielstand, andere Geräte filmen.</span></span><svg class="ic chk"><use href="#i-check"/></svg></button>
       <button class="cell iconed role" data-role="cam"><span class="badge" style="background:var(--green)"><svg class="ic"><use href="#i-video"/></svg></span><span class="tx">Kamera für eine Anzeige<span>Erkennt Pfeile und schickt sie weiter.</span></span><svg class="ic chk"><use href="#i-check"/></svg></button>
     </div>
+    <p class="gtitle" style="margin-bottom:-10px">Oder ohne Kamera</p>
+    <div class="group">
+      <button class="cell iconed role" data-role="man"><span class="badge" style="background:var(--orange)"><svg class="ic"><use href="#i-target"/></svg></span><span class="tx">Treffer selbst eintippen<span>Sofort spielen, nichts einrichten.</span></span><svg class="ic chk"><use href="#i-check"/></svg></button>
+    </div>
     <div id="joinBox" class="group hidden">
       <label class="cell"><span class="tx">Code der Anzeige</span><input id="joinCode" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" placeholder="000000"></label>
       <label class="cell"><span class="tx">Name dieser Kamera</span><input id="camName" maxlength="16"></label>
@@ -389,6 +400,11 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:28px;heigh
         <button class="btn" id="addBtn">Eintragen</button>
         <button class="btn tint" id="nextBtn">Weiter</button>
       </div>
+    </div>
+    <div id="manPad" class="card kp">
+      <div class="seg" id="mpMult"><button data-m="1" class="on">Single</button><button data-m="2">Double</button><button data-m="3">Triple</button></div>
+      <div class="nums" id="mpNums"></div>
+      <div class="spec"><button data-s="25">25</button><button data-s="50">Bull</button><button data-s="0">Miss</button></div>
     </div>
     <div class="dartboard card"><svg id="svgBoard" viewBox="-230 -230 460 460" aria-label="Dartscheibe mit Treffern"></svg></div>
   </main>
@@ -2623,7 +2639,7 @@ const S = Object.assign({ role: null, code: null, joinCode: '', name: defaultNam
 // Ab Version 3: standardmäßig 1080p, die Auswertung schneidet ohnehin nur die Scheibe aus
 if (!S.v3) { S.v3 = true; if (S.res === '1280x720') S.res = '1920x1080'; LS.set('dct_settings', S); }
 const saveS = () => LS.set('dct_settings', S);
-const APP_VERSION = '16-test1';
+const APP_VERSION = '17-test1';
 if (!S.devId) { S.devId = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join(''); saveS(); }
 let calib = LS.get('dct_calib', null);
 const det = new Detector();
@@ -3231,7 +3247,7 @@ function stateMsg() {
 
 // ------------------------------------------------------------- Rollen
 async function startRole(role) {
-  S.role = role; saveS();
+  S.role = role; saveS(); document.body.classList.toggle('man', role === 'man');
   try { speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch (e) { /* entsperrt Ton auf iOS */ }
   $('welcome').classList.add('hidden');
   if (link) { link.close(); link = null; }
@@ -3268,7 +3284,7 @@ async function startRole(role) {
       if (S.useCam) await startCamera(); else stopCamera();
     } else {
       $('hostCode').classList.add('hidden');
-      await startCamera();
+      if (role === 'man') { stopCamera(); keepAwake(); } else await startCamera();
     }
   }
   render();
@@ -3358,7 +3374,7 @@ function renderPills() {
   const now = Date.now();
   for (const r of remotes.values()) h += camPill(r.name, r.ready && now - r.seen < 3500, now - r.seen < 3500 ? r.text : 'Offline', r.fps);
   if (!h) h = S.role === 'host' ? '<span class="chip warn"><i></i>Noch keine Kamera gekoppelt</span>' : '';
-  if (S.rec) h += `<span class="chip ${rec.failed ? 'err' : 'ok'}"><i></i>Messung: ${rec.total()} Würfe</span>`;
+  if (S.rec && S.role !== 'man') h += `<span class="chip ${rec.failed ? 'err' : 'ok'}"><i></i>Messung: ${rec.total()} Würfe</span>`;
   h += '<button class="chip" id="statBtn" style="color:var(--tint)">Statistik</button>';
   if ($('pills').innerHTML !== h) $('pills').innerHTML = h;
 }
@@ -3424,7 +3440,7 @@ function render() {
     : v.mode === 'atc' && v.vstate === 'open' ? `<span class="tag">Ziel</span><span class="d">${v.target > 20 ? 'Bull' : v.target}</span>` : '';
   $('nextBtn').textContent = v.winner !== null ? (TRAIN_ROUNDS[v.mode] ? 'Nochmal' : 'Nächstes Leg') : rec.wait ? 'Stimmt, weiter' : 'Weiter';
   if (rec.wait) $('msg').textContent = 'Stimmt alles? Falsche Pfeile antippen.';
-  $('undoBtn').disabled = !v.canUndo;
+  $('undoBtn').disabled = !v.canUndo; $('manPad').classList.toggle('full', v.vstate !== 'open');
   // Scheibe: Treffer und Ziele
   const hits = v.visit.filter(d => d.pos);
   $('hits').innerHTML = hits.map((d, i) => `<circle class="hit ${i === hits.length - 1 ? 'last' : ''}" cx="${d.pos[0]}" cy="${-d.pos[1]}" r="7"/>`).join('');
@@ -3682,6 +3698,13 @@ function saveCalib() {
 }
 
 // ------------------------------------------------------------- Tastenfeld
+// Feste Tasten beim Spielen ohne Kamera: nach jedem Pfeil wieder Single
+let mpMult = 1;
+function setMpMult(m) { mpMult = m; $('mpMult').querySelectorAll('[data-m]').forEach(b => b.classList.toggle('on', +b.dataset.m === m)); }
+for (let n = 1; n <= 20; n++) $('mpNums').insertAdjacentHTML('beforeend', `<button data-num="${n}">${n}</button>`);
+$('mpMult').querySelectorAll('[data-m]').forEach(b => b.onclick = () => setMpMult(+b.dataset.m));
+$('mpNums').onclick = (e) => { if (e.target.dataset.num) { addDart(makeDart(+e.target.dataset.num, mpMult), 'manuell'); setMpMult(1); } };
+$('manPad').querySelectorAll('[data-s]').forEach(b => b.onclick = () => { const s = b.dataset.s; addDart(s === '25' ? makeDart(25, 1) : s === '50' ? makeDart(25, 2) : makeDart(0, 0), 'manuell'); setMpMult(1); });
 let kpIndex = null, kpMult = 1;
 for (let n = 1; n <= 20; n++) $('kpNums').insertAdjacentHTML('beforeend', `<button data-num="${n}">${n}</button>`);
 function openKeypad(index) {
@@ -3718,7 +3741,8 @@ $('scrim').onclick = closeSheets;
 
 // ------------------------------------------------------------- Menü
 function openMenu() {
-  const host = S.role !== 'cam';
+  const host = S.role !== 'cam', man = S.role === 'man';
+  $('mCam').classList.toggle('hidden', man);
   $('mPlay').classList.toggle('hidden', !host);
   $('mUseCamRow').classList.toggle('hidden', S.role !== 'host');
   $('mVoiceName').innerHTML = '<option value="">Automatisch</option>' + deVoices().map(v => `<option value="${esc(v.voiceURI)}">${esc(v.name)}</option>`).join('');
@@ -3727,13 +3751,13 @@ function openMenu() {
   $('mUseCam').checked = S.useCam; $('mSens').value = 62 - S.sens; $('mSensVal').textContent = sensText(S.sens);
   $('mRes').value = S.res;
   $('mUnsure').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.u === S.unsure));
-  $('mInfo').textContent = S.role === 'cam' ? `Verbunden mit Code ${S.joinCode} als „${S.name}“.` : S.role === 'host' ? `Kopplungscode: ${S.code}` : 'Kamera und Anzeige auf diesem Gerät.';
+  $('mInfo').textContent = S.role === 'cam' ? `Verbunden mit Code ${S.joinCode} als „${S.name}“.` : S.role === 'host' ? `Kopplungscode: ${S.code}` : S.role === 'man' ? 'Ohne Kamera, Treffer werden eingetippt.' : 'Kamera und Anzeige auf diesem Gerät.';
   $('mPair').classList.toggle('hidden', S.role !== 'solo');
-  $('mCheck').classList.toggle('hidden', !host);
-  $('mLearnBox').classList.toggle('hidden', !host);
+  $('mCheck').classList.toggle('hidden', !host || man);
+  $('mLearnBox').classList.toggle('hidden', !host || man);
   $('mVoiceHelp').classList.toggle('hidden', !host);
   renderLearn(); renderLog(); renderRec();
-  $('mLogBox').classList.toggle('hidden', !host);
+  $('mLogBox').classList.toggle('hidden', !host || man);
   $('menu').classList.remove('hidden'); $('scrim').classList.remove('hidden');
 }
 function renderLog() {
@@ -3780,7 +3804,7 @@ const DB = {
 const rec = {
   throws: new Map(), lastFid: null, baseObj: null, steady: null, steadyT: 0, wait: false, touched: false, failed: false, hostOn: false, parts: [],
   // Nimmt dieses Gerät gerade auf? Kameras richten sich nach der Anzeige.
-  get on() { return S.role === 'cam' ? this.hostOn : !!S.rec; },
+  get on() { return S.role === 'cam' ? this.hostOn : S.role !== 'man' && !!S.rec; },
   async load() { try { for (const t of await DB.all('throws')) this.throws.set(t.id, t); } catch (e) { this.failed = true; } renderPills(); },
   save(t) { t.v = t.v || APP_VERSION; this.throws.set(t.id, t); DB.put('throws', t).catch(() => this.trouble()); renderPills(); },
   trouble() { if (!this.failed) { this.failed = true; toast('Die Messung kann nicht gespeichert werden – ist der Speicher voll?'); } },
